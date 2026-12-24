@@ -1,0 +1,9 @@
+[package]
+name = "setform-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+wgpu.workspace = true

@@ -1,0 +1,754 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Dices,
+  Download,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Undo2,
+  Upload,
+} from 'lucide-react';
+import {
+  AspectRatio,
+  BackdropPreset,
+  DEFAULT_SCENE,
+  PROOF_PRESETS,
+  SceneIr,
+  formatSeedHex,
+  migrateLegacyPayload,
+} from './types';
+
+type InspectorTab = 'type' | 'look' | 'stage';
+
+const BACKDROP_STYLES: Record<BackdropPreset, { label: string; className: string }> = {
+  'void-black': { label: 'Void', className: 'bg-[#0B0B0D]' },
+  'darkroom-slate': { label: 'Slate', className: 'bg-[#121216]' },
+  'warm-proof': { label: 'Warm', className: 'bg-[#181412]' },
+  'studio-grid': { label: 'Grid', className: 'bg-[#0E0E12]' },
+  transparent: { label: 'Alpha', className: 'bg-[#15151A]' },
+};
+
+const ASPECT_RATIO_STYLE: Record<AspectRatio, string> = {
+  '16:9': 'aspect-[16/9] max-w-[780px]',
+  '4:5': 'aspect-[4/5] max-h-[500px]',
+  '1:1': 'aspect-square max-h-[480px]',
+  '9:16': 'aspect-[9/16] max-h-[520px]',
+  '21:9': 'aspect-[21/9] max-w-[840px]',
+};
+
+function SliderRow({
+  label,
+  value,
+  min,
+  max,
+  step,
+  suffix = '',
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  suffix?: string;
+  onChange: (val: number) => void;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-muted uppercase tracking-[0.08em]">{label}</span>
+        <span className="font-mono text-ink tabular-nums">
+          {step < 1 ? value.toFixed(2) : Math.round(value)}
+          {suffix}
+        </span>
+      </div>
+      <input
+        type="range"
+        className="setform-slider"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+      />
+    </label>
+  );
+}
+
+export default function App() {
+  const [history, setHistory] = useState<{ past: SceneIr[]; present: SceneIr; future: SceneIr[] }>({
+    past: [],
+    present: DEFAULT_SCENE,
+    future: [],
+  });
+  const [tab, setTab] = useState<InspectorTab>('type');
+  const [playing, setPlaying] = useState(false);
+  const [frame, setFrame] = useState(0);
+  const [dragActive, setDragActive] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const scene = history.present;
+  const totalFrames = scene.stage.durationSec * scene.stage.fps;
+
+  const commitScene = useCallback((updater: (prev: SceneIr) => SceneIr) => {
+    setHistory((h) => {
+      const next = updater(h.present);
+      return {
+        past: [...h.past.slice(-63), h.present],
+        present: next,
+        future: [],
+      };
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const previous = h.past[h.past.length - 1];
+      return {
+        past: h.past.slice(0, -1),
+        present: previous,
+        future: [h.present, ...h.future.slice(0, 63)],
+      };
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      return {
+        past: [...h.past.slice(-63), h.present],
+        present: next,
+        future: h.future.slice(1),
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'TEXTAREA' && (e.target as HTMLElement)?.tagName !== 'INPUT') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setFrame((f) => (f + dt * scene.stage.fps) % totalFrames);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, scene.stage.fps, totalFrames]);
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    try {
+      if (file.name.endsWith('.json')) {
+        const text = await file.text();
+        const report = migrateLegacyPayload(text);
+        commitScene(() => report.scene);
+        setNotice(
+          report.sourceFormat === 'anitxt-legacy'
+            ? `Migrated ${file.name} (${report.repairedFields.length} repaired)`
+            : `Loaded ${file.name}`,
+        );
+      } else if (/\.(ttf|otf|woff2?)$/i.test(file.name)) {
+        const slug = file.name.replace(/\.(ttf|otf|woff2?)$/i, '');
+        commitScene((prev) => ({ ...prev, type: { ...prev.type, fontSlug: slug } }));
+        setNotice(`Staged font ${file.name} for shaping`);
+      } else {
+        setNotice(`Unsupported file: ${file.name}`);
+      }
+    } catch (err) {
+      setNotice(`Import error: ${err instanceof Error ? err.message : 'invalid file'}`);
+    }
+  };
+
+  const rerollSeed = () => {
+    const nextSeed = Math.floor(Math.random() * 0xffffffff) >>> 0;
+    commitScene((prev) => ({ ...prev, seed: nextSeed }));
+  };
+
+  const exportSceneJson = () => {
+    const blob = new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `setform-${formatSeedHex(scene.seed).slice(2)}.setform.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const extrusionShadow = useMemo(() => {
+    const depth = Math.round(scene.standard3d.extrusionDepth);
+    if (scene.effect === 'cyber-fluid-3d') {
+      const shift = Math.max(2, Math.round(scene.cyberFluid3d.chromaticShift * 8));
+      return `${-shift}px 0 0 rgba(232,93,42,0.55), ${shift}px 0 0 rgba(92,158,255,0.55), 0 18px 40px rgba(0,0,0,0.65)`;
+    }
+    const layers: string[] = [];
+    for (let i = 1; i <= Math.min(depth, 28); i++) {
+      const shade = Math.max(18, 56 - i * 1.4);
+      layers.push(`${i * 0.6}px ${i * 0.8}px 0 rgb(${shade}, ${shade}, ${shade + 4})`);
+    }
+    layers.push('0 22px 44px rgba(0,0,0,0.72)');
+    return layers.join(', ');
+  }, [scene.effect, scene.standard3d.extrusionDepth, scene.cyberFluid3d.chromaticShift]);
+
+  const animPhase = (frame / totalFrames) * Math.PI * 2;
+  const rx = scene.stage.tiltX + (playing ? Math.sin(animPhase) * 4 : 0);
+  const ry = scene.stage.tiltY + (playing ? Math.cos(animPhase) * 8 : 0);
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col bg-void text-ink overflow-hidden select-none"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        void handleFiles(e.dataTransfer.files);
+      }}
+    >
+      {/* Top Bar — 40px */}
+      <header className="h-[40px] shrink-0 border-b border-hairline bg-surface px-3 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-2 h-2 bg-accent rounded-[1px]" />
+            <span className="text-[13px] font-semibold tracking-[0.06em] uppercase">Setform</span>
+          </div>
+          <span className="text-[10px] font-mono uppercase tracking-[0.1em] px-1.5 py-0.5 border border-hairline bg-elevated text-muted rounded-[2px]">
+            Sprint 1
+          </span>
+          {notice && <span className="text-[11px] font-mono text-accent">{notice}</span>}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={rerollSeed}
+            title="Reroll deterministic ChaCha8 seed"
+            className="h-6 px-2 flex items-center gap-1.5 border border-hairline bg-elevated hover:border-muted/60 rounded-[2px] text-[11px] font-mono tabular-nums text-ink"
+          >
+            <Dices className="w-3 h-3 text-accent" />
+            {formatSeedHex(scene.seed)}
+          </button>
+          <button
+            onClick={undo}
+            disabled={history.past.length === 0}
+            title="Undo (Cmd/Ctrl+Z)"
+            className="h-6 w-6 flex items-center justify-center border border-hairline bg-elevated rounded-[2px] disabled:opacity-35 hover:border-muted/60"
+          >
+            <Undo2 className="w-3 h-3" />
+          </button>
+          <button
+            onClick={redo}
+            disabled={history.future.length === 0}
+            title="Redo (Cmd/Ctrl+Shift+Z)"
+            className="h-6 w-6 flex items-center justify-center border border-hairline bg-elevated rounded-[2px] disabled:opacity-35 hover:border-muted/60"
+          >
+            <Redo2 className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="h-6 px-2 flex items-center gap-1 border border-hairline bg-elevated hover:border-muted/60 rounded-[2px] text-[11px]"
+          >
+            <Upload className="w-3 h-3" />
+            Import
+          </button>
+          <button
+            onClick={exportSceneJson}
+            className="h-6 px-2 flex items-center gap-1 bg-accent hover:bg-accent/90 text-void font-medium rounded-[2px] text-[11px]"
+          >
+            <Download className="w-3 h-3" />
+            Export IR
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.ttf,.otf,.woff,.woff2"
+            className="hidden"
+            onChange={(e) => void handleFiles(e.target.files)}
+          />
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Left Contact Sheet Rail — 220px */}
+        <aside className="w-[220px] shrink-0 border-r border-hairline bg-surface flex flex-col">
+          <div className="px-3 py-2 border-b border-hairline flex items-center justify-between">
+            <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted">Contact Sheet</span>
+            <span className="text-[10px] font-mono tabular-nums text-muted">{PROOF_PRESETS.length}</span>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+            {PROOF_PRESETS.map((preset) => {
+              const active = preset.patch.seed === scene.seed && preset.patch.effect === scene.effect;
+              return (
+                <button
+                  key={preset.id}
+                  onClick={() =>
+                    commitScene((prev) => ({
+                      ...prev,
+                      ...preset.patch,
+                      stage: { ...prev.stage, ...(preset.patch.stage ?? {}) },
+                      standard3d: { ...prev.standard3d, ...(preset.patch.standard3d ?? {}) },
+                      cyberFluid3d: { ...prev.cyberFluid3d, ...(preset.patch.cyberFluid3d ?? {}) },
+                    }))
+                  }
+                  className={`w-full text-left border rounded-[2px] p-2 transition-colors ${
+                    active ? 'border-accent bg-elevated' : 'border-hairline bg-void/40 hover:border-muted/50'
+                  }`}
+                >
+                  <div
+                    className={`h-14 mb-2 rounded-[1px] border border-hairline/70 flex items-center justify-center font-bold text-[15px] tracking-wider ${
+                      preset.patch.effect === 'cyber-fluid-3d' ? 'cyber-fluid-stage text-ink' : 'bg-[#141418] text-ink'
+                    }`}
+                  >
+                    <span
+                      style={{
+                        color: preset.patch.standard3d?.color ?? '#EDEBE4',
+                        textShadow:
+                          preset.patch.effect === 'cyber-fluid-3d'
+                            ? '-2px 0 rgba(232,93,42,0.7), 2px 0 rgba(92,158,255,0.7)'
+                            : '1px 1px 0 #333, 2px 2px 0 #222',
+                      }}
+                    >
+                      Aa
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-ink">{preset.label}</span>
+                    <span className="text-[9px] font-mono text-muted">{preset.tag}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="p-2.5 border-t border-hairline text-[10px] font-mono text-muted leading-relaxed">
+            Drop <span className="text-ink">.anitxt.json</span>, <span className="text-ink">.setform.json</span>, or font files anywhere to migrate or shape.
+          </div>
+        </aside>
+
+        {/* Central Proof Stage */}
+        <main className="flex-1 min-w-0 relative bg-void flex flex-col items-center justify-center p-6 overflow-hidden">
+          <div
+            className={`relative w-full ${ASPECT_RATIO_STYLE[scene.stage.aspectRatio]} ${
+              BACKDROP_STYLES[scene.stage.backdrop].className
+            } border border-hairline flex items-center justify-center overflow-hidden ${
+              scene.effect === 'cyber-fluid-3d' ? 'cyber-fluid-stage' : ''
+            }`}
+            style={{
+              backgroundImage:
+                scene.stage.backdrop === 'studio-grid'
+                  ? 'linear-gradient(to right, rgba(237,235,228,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(237,235,228,0.06) 1px, transparent 1px)'
+                  : scene.stage.backdrop === 'transparent'
+                    ? 'linear-gradient(45deg, #1b1b21 25%, transparent 25%), linear-gradient(-45deg, #1b1b21 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1b21 75%), linear-gradient(-45deg, transparent 75%, #1b1b21 75%)'
+                    : undefined,
+              backgroundSize:
+                scene.stage.backdrop === 'studio-grid'
+                  ? '28px 28px'
+                  : scene.stage.backdrop === 'transparent'
+                    ? '20px 20px'
+                    : undefined,
+              backgroundPosition: scene.stage.backdrop === 'transparent' ? '0 0, 0 10px, 10px -10px, -10px 0' : undefined,
+              perspective: '900px',
+            }}
+          >
+            {/* Crop Marks */}
+            {scene.stage.showCropMarks && (
+              <>
+                <span className="absolute top-3 left-3 w-3 h-3 border-t border-l border-ink/40" />
+                <span className="absolute top-3 right-3 w-3 h-3 border-t border-r border-ink/40" />
+                <span className="absolute bottom-3 left-3 w-3 h-3 border-b border-l border-ink/40" />
+                <span className="absolute bottom-3 right-3 w-3 h-3 border-b border-r border-ink/40" />
+              </>
+            )}
+
+            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/80 tabular-nums">
+              {scene.stage.aspectRatio} · {scene.effect === 'standard-3d' ? 'STANDARD 3D' : 'CYBER FLUID'} · {formatSeedHex(scene.seed)}
+            </div>
+
+            <div
+              className="whitespace-pre-wrap font-bold px-8 transition-transform duration-150"
+              style={{
+                fontSize: `${Math.min(scene.type.fontSize, 136)}px`,
+                lineHeight: scene.type.lineHeight,
+                letterSpacing: `${scene.type.tracking}em`,
+                textAlign: scene.type.alignment,
+                color: scene.effect === 'cyber-fluid-3d' ? '#F3F1EA' : scene.standard3d.color,
+                textShadow: extrusionShadow,
+                transform: `rotateX(${rx}deg) rotateY(${ry}deg)`,
+                filter: `brightness(${Math.pow(2, scene.stage.exposureEv * 0.35).toFixed(2)})`,
+              }}
+            >
+              {scene.type.text || 'SET\nFORM'}
+            </div>
+          </div>
+
+          {dragActive && (
+            <div className="absolute inset-4 border-2 border-dashed border-accent bg-void/80 flex items-center justify-center z-20">
+              <div className="text-center space-y-1">
+                <p className="text-sm font-medium text-ink">Drop proof or font to load</p>
+                <p className="text-[11px] font-mono text-muted">.anitxt.json · .setform.json · .ttf · .otf · .woff2</p>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* Right 3-Tab Inspector — 272px */}
+        <aside className="w-[272px] shrink-0 border-l border-hairline bg-surface flex flex-col">
+          <div className="h-[36px] shrink-0 grid grid-cols-3 border-b border-hairline">
+            {(['type', 'look', 'stage'] as InspectorTab[]).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`text-[11px] font-mono uppercase tracking-[0.1em] border-b-2 transition-colors ${
+                  tab === t ? 'border-accent text-ink bg-elevated/60' : 'border-transparent text-muted hover:text-ink'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-4">
+            {tab === 'type' && (
+              <>
+                <label className="block space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Text Specimen</span>
+                  <textarea
+                    rows={3}
+                    value={scene.type.text}
+                    onChange={(e) => commitScene((prev) => ({ ...prev, type: { ...prev.type, text: e.target.value } }))}
+                    className="w-full bg-void border border-hairline focus:border-accent outline-none rounded-[2px] p-2 text-[13px] font-sans text-ink resize-none"
+                  />
+                </label>
+
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Font Slug</span>
+                  <div className="px-2 py-1.5 bg-void border border-hairline rounded-[2px] text-[12px] font-mono text-ink truncate">
+                    {scene.type.fontSlug}
+                  </div>
+                </div>
+
+                <SliderRow
+                  label="Size"
+                  value={scene.type.fontSize}
+                  min={28}
+                  max={140}
+                  step={1}
+                  suffix="px"
+                  onChange={(fontSize) => commitScene((prev) => ({ ...prev, type: { ...prev.type, fontSize } }))}
+                />
+                <SliderRow
+                  label="Leading"
+                  value={scene.type.lineHeight}
+                  min={0.75}
+                  max={1.6}
+                  step={0.01}
+                  onChange={(lineHeight) => commitScene((prev) => ({ ...prev, type: { ...prev.type, lineHeight } }))}
+                />
+                <SliderRow
+                  label="Tracking"
+                  value={scene.type.tracking}
+                  min={-0.08}
+                  max={0.3}
+                  step={0.01}
+                  suffix="em"
+                  onChange={(tracking) => commitScene((prev) => ({ ...prev, type: { ...prev.type, tracking } }))}
+                />
+
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Alignment</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['left', 'center', 'right'] as const).map((alignment) => (
+                      <button
+                        key={alignment}
+                        onClick={() => commitScene((prev) => ({ ...prev, type: { ...prev.type, alignment } }))}
+                        className={`h-7 text-[11px] font-mono uppercase border rounded-[2px] ${
+                          scene.type.alignment === alignment
+                            ? 'border-accent text-ink bg-elevated'
+                            : 'border-hairline text-muted hover:text-ink'
+                        }`}
+                      >
+                        {alignment}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === 'look' && (
+              <>
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Engine Mode</span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      ['standard-3d', 'Standard 3D'],
+                      ['cyber-fluid-3d', 'Cyber Fluid'],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        onClick={() => commitScene((prev) => ({ ...prev, effect: key }))}
+                        className={`h-8 text-[11px] font-medium border rounded-[2px] ${
+                          scene.effect === key
+                            ? 'border-accent text-ink bg-elevated'
+                            : 'border-hairline text-muted hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {scene.effect === 'standard-3d' ? (
+                  <>
+                    <SliderRow
+                      label="Extrusion"
+                      value={scene.standard3d.extrusionDepth}
+                      min={0}
+                      max={28}
+                      step={1}
+                      onChange={(extrusionDepth) =>
+                        commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, extrusionDepth } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Metalness"
+                      value={scene.standard3d.metalness}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(metalness) =>
+                        commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, metalness } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Roughness"
+                      value={scene.standard3d.roughness}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(roughness) =>
+                        commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, roughness } }))
+                      }
+                    />
+                    <label className="flex items-center justify-between pt-1">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Face Color</span>
+                      <input
+                        type="color"
+                        value={scene.standard3d.color}
+                        onChange={(e) =>
+                          commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, color: e.target.value } }))
+                        }
+                        className="w-8 h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <SliderRow
+                      label="Flow Speed"
+                      value={scene.cyberFluid3d.flowSpeed}
+                      min={0}
+                      max={3}
+                      step={0.05}
+                      suffix="×"
+                      onChange={(flowSpeed) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, flowSpeed } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Turbulence"
+                      value={scene.cyberFluid3d.turbulence}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(turbulence) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, turbulence } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Chromatic"
+                      value={scene.cyberFluid3d.chromaticShift}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(chromaticShift) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, chromaticShift } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Viscosity"
+                      value={scene.cyberFluid3d.viscosity}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(viscosity) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, viscosity } }))
+                      }
+                    />
+                  </>
+                )}
+              </>
+            )}
+
+            {tab === 'stage' && (
+              <>
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Backdrop</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(Object.keys(BACKDROP_STYLES) as BackdropPreset[]).map((backdrop) => (
+                      <button
+                        key={backdrop}
+                        onClick={() => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, backdrop } }))}
+                        className={`h-7 text-[10px] font-mono uppercase border rounded-[2px] ${
+                          scene.stage.backdrop === backdrop
+                            ? 'border-accent text-ink bg-elevated'
+                            : 'border-hairline text-muted hover:text-ink'
+                        }`}
+                      >
+                        {BACKDROP_STYLES[backdrop].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Aspect Ratio</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['16:9', '4:5', '1:1', '9:16', '21:9'] as AspectRatio[]).map((aspectRatio) => (
+                      <button
+                        key={aspectRatio}
+                        onClick={() => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, aspectRatio } }))}
+                        className={`h-7 text-[10px] font-mono tabular-nums border rounded-[2px] ${
+                          scene.stage.aspectRatio === aspectRatio
+                            ? 'border-accent text-ink bg-elevated'
+                            : 'border-hairline text-muted hover:text-ink'
+                        }`}
+                      >
+                        {aspectRatio}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <SliderRow
+                  label="Exposure"
+                  value={scene.stage.exposureEv}
+                  min={-2}
+                  max={2}
+                  step={0.05}
+                  suffix=" EV"
+                  onChange={(exposureEv) => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, exposureEv } }))}
+                />
+                <SliderRow
+                  label="Tilt X"
+                  value={scene.stage.tiltX}
+                  min={-30}
+                  max={30}
+                  step={1}
+                  suffix="°"
+                  onChange={(tiltX) => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, tiltX } }))}
+                />
+                <SliderRow
+                  label="Tilt Y"
+                  value={scene.stage.tiltY}
+                  min={-40}
+                  max={40}
+                  step={1}
+                  suffix="°"
+                  onChange={(tiltY) => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, tiltY } }))}
+                />
+
+                <label className="flex items-center justify-between pt-1 cursor-pointer">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Crop Marks</span>
+                  <input
+                    type="checkbox"
+                    checked={scene.stage.showCropMarks}
+                    onChange={(e) =>
+                      commitScene((prev) => ({ ...prev, stage: { ...prev.stage, showCropMarks: e.target.checked } }))
+                    }
+                    className="accent-accent"
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Bottom Transport Dock — 76px */}
+      <footer className="h-[76px] shrink-0 border-t border-hairline bg-surface px-4 flex items-center gap-4">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setPlaying((p) => !p)}
+            className="h-8 w-8 flex items-center justify-center rounded-[2px] bg-elevated border border-hairline hover:border-accent"
+          >
+            {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+          </button>
+          <button
+            onClick={() => {
+              setPlaying(false);
+              setFrame(0);
+            }}
+            className="h-8 w-8 flex items-center justify-center rounded-[2px] bg-elevated border border-hairline hover:border-muted/60"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="w-[100px] text-[12px] font-mono tabular-nums text-ink">
+          {String(Math.floor(frame)).padStart(3, '0')} <span className="text-muted">/ {totalFrames}f</span>
+        </div>
+
+        <div className="flex-1 flex flex-col gap-1.5">
+          <input
+            type="range"
+            className="setform-slider"
+            min={0}
+            max={totalFrames}
+            step={1}
+            value={Math.floor(frame)}
+            onChange={(e) => {
+              setPlaying(false);
+              setFrame(parseInt(e.target.value, 10));
+            }}
+          />
+          <div className="flex justify-between text-[9px] font-mono text-muted tabular-nums">
+            <span>0.00s</span>
+            <span>{(scene.stage.durationSec * 0.5).toFixed(2)}s</span>
+            <span>{scene.stage.durationSec.toFixed(2)}s · {scene.stage.fps}fps</span>
+          </div>
+        </div>
+
+        <div className="text-[10px] font-mono text-muted uppercase tracking-[0.08em] text-right leading-tight">
+          <div>WebGPU + GL</div>
+          <div className="text-ink/80 tabular-nums">AgX · {history.past.length} undo</div>
+        </div>
+      </footer>
+    </div>
+  );
+}

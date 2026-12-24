@@ -1,0 +1,15 @@
+[package]
+name = "setform-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json.workspace = true
+setform-core = { path = "../setform-core" }
+setform-render = { path = "../setform-render" }
+setform-type = { path = "../setform-type" }
+wasm-bindgen.workspace = true

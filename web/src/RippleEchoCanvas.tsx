@@ -3,7 +3,7 @@ import { BackdropPreset, RIPPLE_PALETTES, RippleEchoParams } from './types';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mod = (n: number, m: number) => ((n % m) + m) % m;
-const easeConverge = (t: number) => Math.pow(t, 1.7);
+const easeConverge = (t: number, exp: number) => Math.pow(t, Math.max(0.6, Math.min(3.0, exp)));
 
 function backdropFill(backdrop: BackdropPreset): string {
   switch (backdrop) {
@@ -67,7 +67,7 @@ export function RippleEchoCanvas({
     }
 
     const lines = (text.trim() || 'SET\nFORM').split('\n');
-    const colors = RIPPLE_PALETTES[params.palette];
+    const colors = params.colors?.length === 4 ? params.colors : RIPPLE_PALETTES[params.palette];
     const cx = W / 2;
     const sizePct = Math.max(8, Math.min(22, (fontScale / 96) * 18));
     const fontSize = Math.min(W * (sizePct / 100), H * (sizePct / 100));
@@ -76,8 +76,8 @@ export function RippleEchoCanvas({
     const layers = Math.max(20, Math.min(140, Math.round(params.density)));
 
     // Single centered anchor block receding downward toward a horizon vanishing line/point.
-    const anchorY = H * 0.34;
-    const vanishY = H * 0.78;
+    const anchorY = H * params.anchorY;
+    const vanishY = H * params.vanishY;
 
     const drawLines = () => {
       lines.forEach((line, idx) => {
@@ -94,7 +94,7 @@ export function RippleEchoCanvas({
     for (let k = 0; k < layers; k++) {
       const depth = mod(k + phaseOffset, layers) / layers;
       bands.push({
-        ease: easeConverge(depth),
+        ease: easeConverge(depth, params.convergence),
         color: colors[k % colors.length],
       });
     }

@@ -913,7 +913,11 @@ export default function App() {
                             onClick={() =>
                               commitScene((prev) => ({
                                 ...prev,
-                                rippleEcho: { ...prev.rippleEcho, palette: key },
+                                rippleEcho: {
+                                  ...prev.rippleEcho,
+                                  palette: key,
+                                  colors: [...RIPPLE_PALETTES[key]] as [string, string, string, string],
+                                },
                               }))
                             }
                             className={`h-7 px-1.5 flex items-center justify-between border rounded-[2px] text-[10px] font-mono uppercase ${
@@ -998,6 +1002,58 @@ export default function App() {
                         commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, lineWidth } }))
                       }
                     />
+                    <SliderRow
+                      label="Anchor Y"
+                      value={scene.rippleEcho.anchorY}
+                      min={0.1}
+                      max={0.65}
+                      step={0.01}
+                      onChange={(anchorY) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, anchorY } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Vanish Y"
+                      value={scene.rippleEcho.vanishY}
+                      min={0.35}
+                      max={0.98}
+                      step={0.01}
+                      onChange={(vanishY) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, vanishY } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Convergence"
+                      value={scene.rippleEcho.convergence}
+                      min={0.6}
+                      max={3.0}
+                      step={0.05}
+                      onChange={(convergence) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, convergence } }))
+                      }
+                    />
+                    <div className="space-y-1 pt-0.5">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Band Colors</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {scene.rippleEcho.colors.map((hex, idx) => (
+                          <input
+                            key={idx}
+                            type="color"
+                            aria-label={`Band color ${idx + 1}`}
+                            value={hex}
+                            onChange={(e) => {
+                              const nextColors = [...scene.rippleEcho.colors] as [string, string, string, string];
+                              nextColors[idx] = e.target.value;
+                              commitScene((prev) => ({
+                                ...prev,
+                                rippleEcho: { ...prev.rippleEcho, colors: nextColors },
+                              }));
+                            }}
+                            className="w-full h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
+                          />
+                        ))}
+                      </div>
+                    </div>
                     <label className="flex items-center justify-between pt-1">
                       <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Cap Color</span>
                       <input
@@ -1023,6 +1079,16 @@ export default function App() {
                       step={1}
                       onChange={(extrusionDepth) =>
                         commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, extrusionDepth } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Bevel Size"
+                      value={scene.standard3d.bevelSize}
+                      min={0}
+                      max={0.2}
+                      step={0.005}
+                      onChange={(bevelSize) =>
+                        commitScene((prev) => ({ ...prev, standard3d: { ...prev.standard3d, bevelSize } }))
                       }
                     />
                     <SliderRow
@@ -1056,6 +1122,51 @@ export default function App() {
                         className="w-8 h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
                       />
                     </label>
+                    <div className="space-y-2.5 pt-2 border-t border-hairline/70">
+                      <span className="block text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Studio Rig</span>
+                      <SliderRow
+                        label="Key Angle"
+                        value={scene.stage.keyAngleDeg}
+                        min={-120}
+                        max={120}
+                        step={1}
+                        suffix="°"
+                        onChange={(keyAngleDeg) =>
+                          commitScene((prev) => ({ ...prev, stage: { ...prev.stage, keyAngleDeg } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Fill Ratio"
+                        value={scene.stage.fillRatio}
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        onChange={(fillRatio) =>
+                          commitScene((prev) => ({ ...prev, stage: { ...prev.stage, fillRatio } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Rim Intensity"
+                        value={scene.stage.rimIntensity}
+                        min={0}
+                        max={4}
+                        step={0.05}
+                        onChange={(rimIntensity) =>
+                          commitScene((prev) => ({ ...prev, stage: { ...prev.stage, rimIntensity } }))
+                        }
+                      />
+                      <label className="flex items-center justify-between pt-0.5">
+                        <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Rim Color</span>
+                        <input
+                          type="color"
+                          value={scene.stage.rimColor}
+                          onChange={(e) =>
+                            commitScene((prev) => ({ ...prev, stage: { ...prev.stage, rimColor: e.target.value } }))
+                          }
+                          className="w-8 h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
+                        />
+                      </label>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -1098,6 +1209,26 @@ export default function App() {
                       step={0.01}
                       onChange={(viscosity) =>
                         commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, viscosity } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Fresnel Exp"
+                      value={scene.cyberFluid3d.fresnelExp}
+                      min={0.6}
+                      max={8}
+                      step={0.1}
+                      onChange={(fresnelExp) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, fresnelExp } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Iridescence"
+                      value={scene.cyberFluid3d.iridescenceShift}
+                      min={0}
+                      max={10}
+                      step={0.1}
+                      onChange={(iridescenceShift) =>
+                        commitScene((prev) => ({ ...prev, cyberFluid3d: { ...prev.cyberFluid3d, iridescenceShift } }))
                       }
                     />
                   </>

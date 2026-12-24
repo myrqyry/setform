@@ -54,7 +54,7 @@ export function set_viewport_mesh(text: string, font_size: number, line_height: 
 /**
  * Update shader, material, lighting, and backdrop parameters on the active viewport.
  */
-export function set_viewport_params(effect_mode: number, r: number, g: number, b: number, metalness: number, roughness: number, exposure_ev: number, seed_u64: bigint, flow_speed: number, chromatic_shift: number, backdrop_mode: number, rim_r: number, rim_g: number, rim_b: number, rim_intensity: number): void;
+export function set_viewport_params(effect_mode: number, r: number, g: number, b: number, metalness: number, roughness: number, exposure_ev: number, seed_u64: bigint, flow_speed: number, chromatic_shift: number, backdrop_mode: number, rim_r: number, rim_g: number, rim_b: number, rim_intensity: number, turbulence: number, viscosity: number, fresnel_exp: number, iridescence_shift: number, key_angle_deg: number, fill_ratio: number): void;
 
 /**
  * Shape multi-line UTF-8 text using loaded font bytes when present.
@@ -75,7 +75,7 @@ export interface InitOutput {
     readonly resize_viewport: (a: number, b: number) => void;
     readonly set_orbit_camera: (a: number, b: number, c: number) => void;
     readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => void;
+    readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => void;
     readonly shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_10344: (a: number, b: number, c: number, d: any) => void;
     readonly __wasm_bindgen_func_elem_10346: (a: number, b: number, c: any, d: any) => void;

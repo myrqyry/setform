@@ -5,6 +5,8 @@ struct Uniforms {
     pbr_params: vec4<f32>,      // x = roughness, y = exposure_ev, z = time, w = seed_norm
     mode_params: vec4<f32>,     // x = mode (0=std3d, 1=cyber), y = flow_speed, z = chromatic_shift, w = backdrop_mode
     rim_color: vec4<f32>,       // rgb = custom rim/accent color, a = rim intensity
+    fluid_params: vec4<f32>,    // x = turbulence, y = viscosity, z = fresnel_exp, w = iridescence_shift
+    light_params: vec4<f32>,    // x = key_angle_rad, y = fill_ratio, z/w = reserved
 };
 
 @group(0) @binding(0)
@@ -35,10 +37,14 @@ fn vs_main(in: VertexIn) -> VertexOut {
     if (u.mode_params.x > 0.5) {
         let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
         let seed_phase = u.pbr_params.w * 6.283185;
-        let wave = sin(pos.x * 3.1 + t * 1.8 + seed_phase) * cos(pos.y * 2.7 - t * 1.3);
-        let disp = wave * 0.042 * (0.35 + u.mode_params.z);
+        let turb = clamp(u.fluid_params.x, 0.0, 1.0);
+        let visc = clamp(u.fluid_params.y, 0.0, 1.0);
+        let freq = mix(1.4, 5.2, turb);
+        let damp = mix(1.35, 0.35, visc);
+        let wave = sin(pos.x * freq + t * 1.8 * damp + seed_phase) * cos(pos.y * (freq * 0.87) - t * 1.3 * damp);
+        let disp = wave * 0.055 * (0.2 + turb * 1.15) * (0.4 + u.mode_params.z * 0.8);
         pos += norm * disp;
-        norm = normalize(norm + vec3<f32>(wave * 0.18, cos(pos.x * 2.3 + t) * 0.12, 0.0));
+        norm = normalize(norm + vec3<f32>(wave * 0.24 * (0.3 + turb), cos(pos.x * freq * 0.75 + t * damp) * 0.16 * (0.3 + turb), 0.0));
     }
 
     var out: VertexOut;
@@ -56,13 +62,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let roughness = clamp(u.pbr_params.x, 0.05, 1.0);
     let exposure = pow(2.0, u.pbr_params.y * 0.5);
 
-    // 3-softbox studio rig
-    let l1_dir = normalize(vec3<f32>(3.2, 4.0, 4.5));
-    let l2_dir = normalize(vec3<f32>(-3.8, 1.5, 3.0));
+    // 3-softbox studio rig with live key angle & fill ratio
+    let key_ang = u.light_params.x;
+    let fill_ratio = clamp(u.light_params.y, 0.0, 2.0);
+    let l1_dir = normalize(vec3<f32>(sin(key_ang) * 5.5, 4.0, cos(key_ang) * 5.5));
+    let l2_dir = normalize(vec3<f32>(-sin(key_ang) * 4.8, 1.5, cos(key_ang) * 3.8));
     let l3_dir = normalize(vec3<f32>(0.0, 3.0, -3.5));
 
     let l1_col = vec3<f32>(1.0, 0.96, 0.92) * 2.35;
-    let l2_col = vec3<f32>(0.76, 0.84, 1.0) * 1.05;
+    let l2_col = vec3<f32>(0.76, 0.84, 1.0) * (2.35 * fill_ratio);
     let rim_col = u.rim_color.rgb * max(u.rim_color.a, 0.0);
 
     let shininess = mix(112.0, 8.0, roughness);
@@ -74,13 +82,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let spec2 = pow(max(dot(N, normalize(l2_dir + V)), 0.0), shininess * 0.65);
     let spec3 = pow(max(dot(N, normalize(l3_dir + V)), 0.0), shininess * 0.45);
 
-    let fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+    let fresnel_exp = clamp(u.fluid_params.z, 0.6, 8.0);
+    let fresnel = pow(1.0 - max(dot(N, V), 0.0), fresnel_exp);
 
     var albedo = u.base_color.rgb;
     if (u.mode_params.x > 0.5) {
         let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
         let shift = u.mode_params.z;
-        let phase = fresnel * 3.8 + in.world_pos.x * 0.65 + in.world_pos.y * 0.45 + t * 0.85 + u.pbr_params.w * 6.283;
+        let irid_shift = u.fluid_params.w;
+        let phase = fresnel * irid_shift + in.world_pos.x * 0.65 + in.world_pos.y * 0.45 + t * 0.85 + u.pbr_params.w * 6.283;
         let irid = mix(u.base_color.rgb, u.rim_color.rgb, 0.5 + 0.5 * cos(phase + shift * 2.2));
         albedo = mix(u.base_color.rgb * 0.72, irid, 0.58 + fresnel * 0.42);
     }

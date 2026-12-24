@@ -154,6 +154,8 @@ function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
       viscosity: typeof cyb.viscosity === 'number' ? cyb.viscosity : DEFAULT_SCENE.cyberFluid3d.viscosity,
       ior: DEFAULT_SCENE.cyberFluid3d.ior,
       iridescence: typeof cyb.rimBoost === 'number' ? cyb.rimBoost : DEFAULT_SCENE.cyberFluid3d.iridescence,
+      fresnelExp: DEFAULT_SCENE.cyberFluid3d.fresnelExp,
+      iridescenceShift: DEFAULT_SCENE.cyberFluid3d.iridescenceShift,
     },
     rippleEcho: { ...DEFAULT_SCENE.rippleEcho },
     liquidMelt: { ...DEFAULT_SCENE.liquidMelt },
@@ -164,6 +166,8 @@ function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
       exposureEv: typeof st.exposureEv === 'number' ? st.exposureEv : DEFAULT_SCENE.stage.exposureEv,
       rimColor: DEFAULT_SCENE.stage.rimColor,
       rimIntensity: DEFAULT_SCENE.stage.rimIntensity,
+      keyAngleDeg: DEFAULT_SCENE.stage.keyAngleDeg,
+      fillRatio: DEFAULT_SCENE.stage.fillRatio,
       tiltX: DEFAULT_SCENE.stage.tiltX,
       tiltY: typeof st.softboxAngleDeg === 'number' ? Math.round((st.softboxAngleDeg - 38) * 0.6 + 12) : DEFAULT_SCENE.stage.tiltY,
       durationSec: typeof rustScene.durationS === 'number' ? rustScene.durationS : DEFAULT_SCENE.stage.durationSec,
@@ -351,6 +355,12 @@ export function syncViewportParams(scene: SceneIr): void {
     rg,
     rb,
     scene.stage.rimIntensity,
+    scene.cyberFluid3d.turbulence,
+    scene.cyberFluid3d.viscosity,
+    scene.cyberFluid3d.fresnelExp,
+    scene.cyberFluid3d.iridescenceShift,
+    scene.stage.keyAngleDeg,
+    scene.stage.fillRatio,
   );
 }
 

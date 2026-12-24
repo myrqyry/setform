@@ -162,6 +162,12 @@ pub fn set_viewport_params(
     rim_g: f32,
     rim_b: f32,
     rim_intensity: f32,
+    turbulence: f32,
+    viscosity: f32,
+    fresnel_exp: f32,
+    iridescence_shift: f32,
+    key_angle_deg: f32,
+    fill_ratio: f32,
 ) {
     VIEWPORT.with(|slot| {
         if let Some(vp) = slot.borrow_mut().as_mut() {
@@ -176,6 +182,12 @@ pub fn set_viewport_params(
             vp.params.backdrop_mode = backdrop_mode as f32;
             vp.params.rim_color = [rim_r.clamp(0.0, 1.0), rim_g.clamp(0.0, 1.0), rim_b.clamp(0.0, 1.0)];
             vp.params.rim_intensity = rim_intensity.clamp(0.0, 4.0);
+            vp.params.turbulence = turbulence.clamp(0.0, 1.0);
+            vp.params.viscosity = viscosity.clamp(0.0, 1.0);
+            vp.params.fresnel_exp = fresnel_exp.clamp(0.6, 8.0);
+            vp.params.iridescence_shift = iridescence_shift.clamp(0.0, 10.0);
+            vp.params.key_angle_deg = key_angle_deg.clamp(-180.0, 180.0);
+            vp.params.fill_ratio = fill_ratio.clamp(0.0, 2.0);
         }
     });
 }

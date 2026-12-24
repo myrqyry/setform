@@ -17,6 +17,8 @@ pub struct ViewportUniforms {
     pub pbr_params: [f32; 4],
     pub mode_params: [f32; 4],
     pub rim_color: [f32; 4],
+    pub fluid_params: [f32; 4],
+    pub light_params: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +123,12 @@ pub struct ViewportParams {
     pub backdrop_mode: f32,    // 0=checker, 1=matte dark, 2=paper white, 3=chroma green
     pub rim_color: [f32; 3],
     pub rim_intensity: f32,
+    pub turbulence: f32,
+    pub viscosity: f32,
+    pub fresnel_exp: f32,
+    pub iridescence_shift: f32,
+    pub key_angle_deg: f32,
+    pub fill_ratio: f32,
 }
 
 impl Default for ViewportParams {
@@ -137,6 +145,12 @@ impl Default for ViewportParams {
             backdrop_mode: 1.0,
             rim_color: [1.0, 0.45, 0.22],
             rim_intensity: 1.8,
+            turbulence: 0.55,
+            viscosity: 0.6,
+            fresnel_exp: 2.8,
+            iridescence_shift: 3.8,
+            key_angle_deg: 36.0,
+            fill_ratio: 0.45,
         }
     }
 }
@@ -243,6 +257,8 @@ impl WgpuViewport {
             pbr_params: [params.roughness, params.exposure_ev, 0.0, params.seed_norm],
             mode_params: [params.effect_mode, params.flow_speed, params.chromatic_shift, params.backdrop_mode],
             rim_color: [params.rim_color[0], params.rim_color[1], params.rim_color[2], params.rim_intensity],
+            fluid_params: [params.turbulence, params.viscosity, params.fresnel_exp, params.iridescence_shift],
+            light_params: [params.key_angle_deg.to_radians(), params.fill_ratio, 0.0, 0.0],
         };
 
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -427,6 +443,18 @@ impl WgpuViewport {
                 self.params.rim_color[1],
                 self.params.rim_color[2],
                 self.params.rim_intensity,
+            ],
+            fluid_params: [
+                self.params.turbulence,
+                self.params.viscosity,
+                self.params.fresnel_exp,
+                self.params.iridescence_shift,
+            ],
+            light_params: [
+                self.params.key_angle_deg.to_radians(),
+                self.params.fill_ratio,
+                0.0,
+                0.0,
             ],
         };
         self.queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));

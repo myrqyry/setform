@@ -19,12 +19,16 @@ export const RIPPLE_PALETTES: Record<RipplePaletteKey, readonly [string, string,
 
 export interface RippleEchoParams {
   palette: RipplePaletteKey;
+  colors: [string, string, string, string];
   speed: number;
   density: number;
   wave: number;
   lineWidth: number;
   vanishShape: 'line' | 'point';
   capColor: string;
+  anchorY: number;
+  vanishY: number;
+  convergence: number;
 }
 
 export interface LiquidMeltParams {
@@ -70,6 +74,8 @@ export interface CyberFluid3dParams {
   viscosity: number;
   ior: number;
   iridescence: number;
+  fresnelExp: number;
+  iridescenceShift: number;
 }
 
 export interface StageConfig {
@@ -79,6 +85,8 @@ export interface StageConfig {
   exposureEv: number;
   rimColor: string;
   rimIntensity: number;
+  keyAngleDeg: number;
+  fillRatio: number;
   tiltX: number;
   tiltY: number;
   durationSec: number;
@@ -180,15 +188,21 @@ export const DEFAULT_SCENE: SceneIr = {
     viscosity: 0.6,
     ior: 1.45,
     iridescence: 0.8,
+    fresnelExp: 2.8,
+    iridescenceShift: 3.8,
   },
   rippleEcho: {
     palette: 'neon',
+    colors: [...RIPPLE_PALETTES.neon] as [string, string, string, string],
     speed: 70,
     density: 28,
     wave: 8,
     lineWidth: 14,
     vanishShape: 'line',
     capColor: '#d4ab55',
+    anchorY: 0.34,
+    vanishY: 0.78,
+    convergence: 1.7,
   },
   liquidMelt: {
     flowSubsteps: 4,
@@ -214,6 +228,8 @@ export const DEFAULT_SCENE: SceneIr = {
     exposureEv: 0.1,
     rimColor: '#E85D2A',
     rimIntensity: 1.85,
+    keyAngleDeg: 36,
+    fillRatio: 0.45,
     tiltX: -8,
     tiltY: 12,
     durationSec: 4,

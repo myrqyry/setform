@@ -206,9 +206,15 @@ export function set_viewport_mesh(text, font_size, line_height, tracking, depth,
  * @param {number} rim_g
  * @param {number} rim_b
  * @param {number} rim_intensity
+ * @param {number} turbulence
+ * @param {number} viscosity
+ * @param {number} fresnel_exp
+ * @param {number} iridescence_shift
+ * @param {number} key_angle_deg
+ * @param {number} fill_ratio
  */
-export function set_viewport_params(effect_mode, r, g, b, metalness, roughness, exposure_ev, seed_u64, flow_speed, chromatic_shift, backdrop_mode, rim_r, rim_g, rim_b, rim_intensity) {
-    wasm.set_viewport_params(effect_mode, r, g, b, metalness, roughness, exposure_ev, seed_u64, flow_speed, chromatic_shift, backdrop_mode, rim_r, rim_g, rim_b, rim_intensity);
+export function set_viewport_params(effect_mode, r, g, b, metalness, roughness, exposure_ev, seed_u64, flow_speed, chromatic_shift, backdrop_mode, rim_r, rim_g, rim_b, rim_intensity, turbulence, viscosity, fresnel_exp, iridescence_shift, key_angle_deg, fill_ratio) {
+    wasm.set_viewport_params(effect_mode, r, g, b, metalness, roughness, exposure_ev, seed_u64, flow_speed, chromatic_shift, backdrop_mode, rim_r, rim_g, rim_b, rim_intensity, turbulence, viscosity, fresnel_exp, iridescence_shift, key_angle_deg, fill_ratio);
 }
 
 /**

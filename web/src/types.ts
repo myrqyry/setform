@@ -134,7 +134,7 @@ export const EFFECT_ENTRIES: EffectEntry[] = [
   },
   {
     id: 'cyber-fluid-3d',
-    label: 'Cyber Fluid',
+    label: 'Cyberslop',
     tag: 'WGPU · FLUID',
     description: 'Deterministic iridescent displacement & Fresnel shader.',
     swatchBg: '#0E1016',

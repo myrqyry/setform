@@ -574,7 +574,7 @@ export default function App() {
                   ? 'RIPPLE ECHO'
                   : scene.effect === 'standard-3d'
                     ? 'STANDARD 3D'
-                    : 'CYBER FLUID'}{' '}
+                    : 'CYBERSLOP'}{' '}
               · {formatSeedHex(scene.seed)}
               {gpuBackend && scene.effect !== 'ripple-echo' && scene.effect !== 'liquid-melt'
                 ? ` · ${gpuBackend} · ${meshTris}△`
@@ -716,7 +716,7 @@ export default function App() {
                   <div className="grid grid-cols-2 gap-1">
                     {([
                       ['standard-3d', 'Std 3D'],
-                      ['cyber-fluid-3d', 'Fluid'],
+                      ['cyber-fluid-3d', 'Cyberslop'],
                       ['ripple-echo', 'Echo'],
                       ['liquid-melt', 'Melt'],
                     ] as const).map(([key, label]) => (

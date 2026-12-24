@@ -1,4 +1,4 @@
-export type EffectKind = 'standard-3d' | 'cyber-fluid-3d' | 'ripple-echo';
+export type EffectKind = 'standard-3d' | 'cyber-fluid-3d' | 'ripple-echo' | 'liquid-melt';
 
 export type BackdropPreset = 'void-black' | 'darkroom-slate' | 'warm-proof' | 'studio-grid' | 'transparent';
 
@@ -25,6 +25,24 @@ export interface RippleEchoParams {
   lineWidth: number;
   vanishShape: 'line' | 'point';
   capColor: string;
+}
+
+export interface LiquidMeltParams {
+  flowSubsteps: number;
+  dropReach: number;
+  surfaceTension: number;
+  neckBreak: number;
+  dissolve: number;
+  glow: number;
+  fatness: number;
+  filmGrain: number;
+  baseColor: string;
+  midColor: string;
+  hotColor: string;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  fov: number;
 }
 
 export interface TypeConfig {
@@ -75,6 +93,7 @@ export interface SceneIr {
   standard3d: Standard3dParams;
   cyberFluid3d: CyberFluid3dParams;
   rippleEcho: RippleEchoParams;
+  liquidMelt: LiquidMeltParams;
   stage: StageConfig;
 }
 
@@ -123,6 +142,15 @@ export const EFFECT_ENTRIES: EffectEntry[] = [
     primary: '#D4AB55',
     accent: '#00E5FF',
   },
+  {
+    id: 'liquid-melt',
+    label: 'Liquid Melt',
+    tag: 'WEBGL2 · SIM',
+    description: 'Ping-pong thermal drip simulation on a 3D-tilted plane.',
+    swatchBg: '#0B0B0D',
+    primary: '#FF7A1A',
+    accent: '#0AD7FF',
+  },
 ];
 
 export const DEFAULT_SCENE: SceneIr = {
@@ -162,6 +190,23 @@ export const DEFAULT_SCENE: SceneIr = {
     vanishShape: 'line',
     capColor: '#d4ab55',
   },
+  liquidMelt: {
+    flowSubsteps: 4,
+    dropReach: 5.2,
+    surfaceTension: 0.16,
+    neckBreak: 0.035,
+    dissolve: 0.23,
+    glow: 0.35,
+    fatness: 0.42,
+    filmGrain: 0.10,
+    baseColor: '#0D1747',
+    midColor: '#0DB8EB',
+    hotColor: '#F53324',
+    rotX: -1.29,
+    rotY: 0.04,
+    rotZ: 0.92,
+    fov: 50,
+  },
   stage: {
     backdrop: 'darkroom-slate',
     aspectRatio: '16:9',
@@ -193,6 +238,7 @@ export function migrateLegacyPayload(rawText: string): MigrationReport {
       standard3d: { ...DEFAULT_SCENE.standard3d, ...((parsed.standard3d as Partial<Standard3dParams>) ?? {}) },
       cyberFluid3d: { ...DEFAULT_SCENE.cyberFluid3d, ...((parsed.cyberFluid3d as Partial<CyberFluid3dParams>) ?? {}) },
       rippleEcho: { ...DEFAULT_SCENE.rippleEcho, ...((parsed.rippleEcho as Partial<RippleEchoParams>) ?? {}) },
+      liquidMelt: { ...DEFAULT_SCENE.liquidMelt, ...((parsed.liquidMelt as Partial<LiquidMeltParams>) ?? {}) },
       stage: { ...DEFAULT_SCENE.stage, ...((parsed.stage as Partial<StageConfig>) ?? {}) },
     };
     return { scene: merged, sourceFormat: 'setform', repairedFields, warnings };
@@ -222,6 +268,8 @@ export function migrateLegacyPayload(rawText: string): MigrationReport {
     if (rawEffect === 'liquid-metal-chrome') {
       warnings.push('Mapped legacy preset "liquid-metal-chrome" to cyber-fluid-3d');
     }
+  } else if (rawEffect === 'liquid-melt') {
+    next.effect = 'liquid-melt';
   } else if (rawEffect === 'ripple-echo') {
     next.effect = 'ripple-echo';
   } else if (rawEffect === 'standard-3d') {

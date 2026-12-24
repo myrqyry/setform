@@ -20,6 +20,7 @@ import {
   formatSeedHex,
 } from './types';
 import { RippleEchoCanvas } from './RippleEchoCanvas';
+import { LiquidMeltCanvas } from './LiquidMeltCanvas';
 import {
   RenderConfigSummary,
   computeShapingMetrics,
@@ -109,6 +110,7 @@ export default function App() {
   const [gpuBackend, setGpuBackend] = useState<string | null>(null);
   const [meshTris, setMeshTris] = useState<number>(0);
   const [fontRev, setFontRev] = useState<number>(0);
+  const [meltReset, setMeltReset] = useState<number>(0);
   const [orbit, setOrbit] = useState({ azimuth: 0.24, elevation: 0.14, distance: 4.8 });
   const [renderConfig, setRenderConfig] = useState<RenderConfigSummary>(() => loadRenderConfigSummary());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -444,11 +446,13 @@ export default function App() {
                       style={{
                         color: entry.primary,
                         textShadow:
-                          entry.id === 'ripple-echo'
-                            ? `0 3px 0 ${entry.accent}, 0 6px 0 #ff2e88`
-                            : entry.id === 'cyber-fluid-3d'
-                              ? `-2px 0 ${entry.accent}aa, 2px 0 ${entry.primary}88`
-                              : `1px 1px 0 ${entry.accent}99`,
+                          entry.id === 'liquid-melt'
+                            ? `0 2px 6px ${entry.primary}cc, 0 -1px 4px ${entry.accent}99`
+                            : entry.id === 'ripple-echo'
+                              ? `0 3px 0 ${entry.accent}, 0 6px 0 #ff2e88`
+                              : entry.id === 'cyber-fluid-3d'
+                                ? `-2px 0 ${entry.accent}aa, 2px 0 ${entry.primary}88`
+                                : `1px 1px 0 ${entry.accent}99`,
                       }}
                     >
                       Aa
@@ -536,7 +540,9 @@ export default function App() {
                 }));
               }}
               className={`absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing ${
-                gpuBackend && scene.effect !== 'ripple-echo' ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                gpuBackend && scene.effect !== 'ripple-echo' && scene.effect !== 'liquid-melt'
+                  ? 'opacity-100'
+                  : 'opacity-0 pointer-events-none'
               }`}
             />
 
@@ -550,18 +556,32 @@ export default function App() {
               />
             )}
 
+            {scene.effect === 'liquid-melt' && (
+              <LiquidMeltCanvas
+                text={scene.type.text}
+                params={scene.liquidMelt}
+                backdrop={scene.stage.backdrop}
+                fontScale={scene.type.fontSize}
+                resetSignal={meltReset}
+              />
+            )}
+
             <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/90 tabular-nums bg-void/55 px-2 py-0.5 rounded-[2px]">
               {scene.stage.aspectRatio} ·{' '}
-              {scene.effect === 'ripple-echo'
-                ? 'RIPPLE ECHO'
-                : scene.effect === 'standard-3d'
-                  ? 'STANDARD 3D'
-                  : 'CYBER FLUID'}{' '}
+              {scene.effect === 'liquid-melt'
+                ? 'LIQUID MELT'
+                : scene.effect === 'ripple-echo'
+                  ? 'RIPPLE ECHO'
+                  : scene.effect === 'standard-3d'
+                    ? 'STANDARD 3D'
+                    : 'CYBER FLUID'}{' '}
               · {formatSeedHex(scene.seed)}
-              {gpuBackend && scene.effect !== 'ripple-echo' ? ` · ${gpuBackend} · ${meshTris}△` : ''}
+              {gpuBackend && scene.effect !== 'ripple-echo' && scene.effect !== 'liquid-melt'
+                ? ` · ${gpuBackend} · ${meshTris}△`
+                : ''}
             </div>
 
-            {!gpuBackend && scene.effect !== 'ripple-echo' && (
+            {!gpuBackend && scene.effect !== 'ripple-echo' && scene.effect !== 'liquid-melt' && (
               <div
                 className="whitespace-pre-wrap font-bold px-8 transition-transform duration-150"
                 style={{
@@ -693,11 +713,12 @@ export default function App() {
               <>
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Engine Mode</span>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     {([
                       ['standard-3d', 'Std 3D'],
                       ['cyber-fluid-3d', 'Fluid'],
                       ['ripple-echo', 'Echo'],
+                      ['liquid-melt', 'Melt'],
                     ] as const).map(([key, label]) => (
                       <button
                         key={key}
@@ -714,7 +735,174 @@ export default function App() {
                   </div>
                 </div>
 
-                {scene.effect === 'ripple-echo' ? (
+                {scene.effect === 'liquid-melt' ? (
+                  <>
+                    <div className="space-y-2.5 pt-1 border-t border-hairline/70">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Simulation</span>
+                        <button
+                          onClick={() => setMeltReset((n) => n + 1)}
+                          className="h-5 px-1.5 text-[10px] font-mono uppercase border border-hairline bg-elevated hover:border-accent rounded-[2px] text-ink"
+                        >
+                          Reset Drip
+                        </button>
+                      </div>
+                      <SliderRow
+                        label="Flow Substeps"
+                        value={scene.liquidMelt.flowSubsteps}
+                        min={1}
+                        max={6}
+                        step={1}
+                        onChange={(flowSubsteps) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, flowSubsteps } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Drop Reach"
+                        value={scene.liquidMelt.dropReach}
+                        min={1}
+                        max={10}
+                        step={0.1}
+                        onChange={(dropReach) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, dropReach } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Surface Tension"
+                        value={scene.liquidMelt.surfaceTension}
+                        min={0}
+                        max={0.4}
+                        step={0.01}
+                        onChange={(surfaceTension) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, surfaceTension } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Neck Break"
+                        value={scene.liquidMelt.neckBreak}
+                        min={0}
+                        max={0.08}
+                        step={0.002}
+                        onChange={(neckBreak) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, neckBreak } }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-2.5 pt-2 border-t border-hairline/70">
+                      <span className="block text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Compositor</span>
+                      <SliderRow
+                        label="Dissolve"
+                        value={scene.liquidMelt.dissolve}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(dissolve) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, dissolve } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Glow"
+                        value={scene.liquidMelt.glow}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(glow) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, glow } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Fatness"
+                        value={scene.liquidMelt.fatness}
+                        min={0}
+                        max={0.8}
+                        step={0.01}
+                        onChange={(fatness) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, fatness } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Film Grain"
+                        value={scene.liquidMelt.filmGrain}
+                        min={0}
+                        max={0.25}
+                        step={0.01}
+                        onChange={(filmGrain) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, filmGrain } }))
+                        }
+                      />
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {([
+                          ['baseColor', 'Base'],
+                          ['midColor', 'Mid Glow'],
+                          ['hotColor', 'Core Hot'],
+                        ] as const).map(([field, label]) => (
+                          <label key={field} className="flex flex-col gap-1">
+                            <span className="text-[9px] font-mono uppercase tracking-[0.06em] text-muted truncate">
+                              {label}
+                            </span>
+                            <input
+                              type="color"
+                              value={scene.liquidMelt[field]}
+                              onChange={(e) =>
+                                commitScene((prev) => ({
+                                  ...prev,
+                                  liquidMelt: { ...prev.liquidMelt, [field]: e.target.value },
+                                }))
+                              }
+                              className="w-full h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2 border-t border-hairline/70">
+                      <span className="block text-[10px] font-mono uppercase tracking-[0.1em] text-muted">3D Rig</span>
+                      <SliderRow
+                        label="Tilt X"
+                        value={scene.liquidMelt.rotX}
+                        min={-1.5}
+                        max={0.6}
+                        step={0.01}
+                        onChange={(rotX) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, rotX } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Yaw Y"
+                        value={scene.liquidMelt.rotY}
+                        min={-1.2}
+                        max={1.2}
+                        step={0.01}
+                        onChange={(rotY) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, rotY } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Roll Z"
+                        value={scene.liquidMelt.rotZ}
+                        min={-1.2}
+                        max={1.2}
+                        step={0.01}
+                        onChange={(rotZ) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, rotZ } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Lens FOV"
+                        value={scene.liquidMelt.fov}
+                        min={22}
+                        max={80}
+                        step={1}
+                        suffix="°"
+                        onChange={(fov) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, fov } }))
+                        }
+                      />
+                    </div>
+                  </>
+                ) : scene.effect === 'ripple-echo' ? (
                   <>
                     <div className="space-y-1.5">
                       <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Palette</span>

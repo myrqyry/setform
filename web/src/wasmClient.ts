@@ -156,6 +156,7 @@ function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
       iridescence: typeof cyb.rimBoost === 'number' ? cyb.rimBoost : DEFAULT_SCENE.cyberFluid3d.iridescence,
     },
     rippleEcho: { ...DEFAULT_SCENE.rippleEcho },
+    liquidMelt: { ...DEFAULT_SCENE.liquidMelt },
     stage: {
       backdrop: mapBackdrop(st.backdrop),
       aspectRatio: mapAspect(st.aspect),

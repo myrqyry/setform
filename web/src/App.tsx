@@ -20,11 +20,18 @@ import {
 import {
   RenderConfigSummary,
   computeShapingMetrics,
+  drawViewportFrame,
   evalSeedPreview,
   getDefaultSceneFromWasm,
   initSetformWasm,
   loadRenderConfigSummary,
   migrateJsonWithWasmFallback,
+  mountFontBytes,
+  mountWgpuViewport,
+  syncOrbitCamera,
+  syncResizeViewport,
+  syncViewportMesh,
+  syncViewportParams,
 } from './wasmClient';
 
 type InspectorTab = 'type' | 'look' | 'stage';
@@ -96,8 +103,14 @@ export default function App() {
   const [dragActive, setDragActive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [wasmStatus, setWasmStatus] = useState<'loading' | 'wasm' | 'fallback'>('loading');
+  const [gpuBackend, setGpuBackend] = useState<string | null>(null);
+  const [meshTris, setMeshTris] = useState<number>(0);
+  const [fontRev, setFontRev] = useState<number>(0);
+  const [orbit, setOrbit] = useState({ azimuth: 0.24, elevation: 0.14, distance: 4.8 });
   const [renderConfig, setRenderConfig] = useState<RenderConfigSummary>(() => loadRenderConfigSummary());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
 
   const scene = history.present;
   const totalFrames = scene.stage.durationSec * scene.stage.fps;
@@ -123,8 +136,71 @@ export default function App() {
   const seedPreview = useMemo(() => evalSeedPreview(scene.seed, 4), [scene.seed, wasmStatus]);
   const shapingMetrics = useMemo(
     () => computeShapingMetrics(scene.type.text, scene.type.fontSize, scene.type.lineHeight, scene.type.tracking),
-    [scene.type.text, scene.type.fontSize, scene.type.lineHeight, scene.type.tracking, wasmStatus],
+    [scene.type.text, scene.type.fontSize, scene.type.lineHeight, scene.type.tracking, wasmStatus, fontRev],
   );
+
+  // Mount live wgpu viewport on canvas
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let active = true;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+    void mountWgpuViewport(canvas).then((backend) => {
+      if (!active || !backend) return;
+      setGpuBackend(backend);
+      setNotice(`Viewport live (${backend})`);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Resize observer keeps depth buffer & surface sharp
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !gpuBackend) return;
+    const observer = new ResizeObserver(() => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.floor(rect.width * dpr));
+      const h = Math.max(1, Math.floor(rect.height * dpr));
+      canvas.width = w;
+      canvas.height = h;
+      syncResizeViewport(w, h);
+      drawViewportFrame(frame / scene.stage.fps);
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [gpuBackend, frame, scene.stage.fps]);
+
+  // Rebuild extruded mesh when text, font, or extrusion geometry changes
+  useEffect(() => {
+    if (!gpuBackend) return;
+    const tris = syncViewportMesh(scene);
+    setMeshTris(tris);
+    drawViewportFrame(frame / scene.stage.fps);
+  }, [
+    gpuBackend,
+    fontRev,
+    scene.type.text,
+    scene.type.fontSize,
+    scene.type.lineHeight,
+    scene.type.tracking,
+    scene.standard3d.extrusionDepth,
+    scene.standard3d.bevelSize,
+  ]);
+
+  // Sync shader uniforms, orbit camera, and deterministic frame time
+  useEffect(() => {
+    if (!gpuBackend) return;
+    syncViewportParams(scene);
+    syncOrbitCamera(orbit.azimuth, orbit.elevation, orbit.distance);
+    drawViewportFrame(frame / scene.stage.fps);
+  }, [gpuBackend, scene, orbit, frame]);
 
   const commitScene = useCallback((updater: (prev: SceneIr) => SceneIr) => {
     setHistory((h) => {
@@ -171,6 +247,9 @@ export default function App() {
       } else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'TEXTAREA' && (e.target as HTMLElement)?.tagName !== 'INPUT') {
         e.preventDefault();
         setPlaying((p) => !p);
+      } else if (e.key === '0' && (e.target as HTMLElement)?.tagName !== 'TEXTAREA' && (e.target as HTMLElement)?.tagName !== 'INPUT') {
+        e.preventDefault();
+        setOrbit({ azimuth: 0.24, elevation: 0.14, distance: 4.8 });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -207,8 +286,15 @@ export default function App() {
         );
       } else if (/\.(ttf|otf|woff2?)$/i.test(file.name)) {
         const slug = file.name.replace(/\.(ttf|otf|woff2?)$/i, '');
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const mounted = mountFontBytes(bytes);
         commitScene((prev) => ({ ...prev, type: { ...prev.type, fontSlug: slug } }));
-        setNotice(`Staged font ${file.name} for shaping`);
+        if (mounted) {
+          setFontRev((r) => r + 1);
+          setNotice(`Mounted font ${file.name} (${(bytes.length / 1024).toFixed(0)} KB)`);
+        } else {
+          setNotice(`Staged font ${file.name} for shaping`);
+        }
       } else {
         setNotice(`Unsupported file: ${file.name}`);
       }
@@ -419,25 +505,65 @@ export default function App() {
               </>
             )}
 
-            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/80 tabular-nums">
+            <canvas
+              ref={canvasRef}
+              onPointerDown={(e) => {
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+                (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (!dragRef.current.active) return;
+                const dx = e.clientX - dragRef.current.x;
+                const dy = e.clientY - dragRef.current.y;
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+                setOrbit((prev) => ({
+                  ...prev,
+                  azimuth: prev.azimuth - dx * 0.008,
+                  elevation: Math.max(-1.35, Math.min(1.35, prev.elevation + dy * 0.008)),
+                }));
+              }}
+              onPointerUp={(e) => {
+                dragRef.current.active = false;
+                try {
+                  (e.target as HTMLCanvasElement).releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore if not captured
+                }
+              }}
+              onWheel={(e) => {
+                e.preventDefault();
+                setOrbit((prev) => ({
+                  ...prev,
+                  distance: Math.max(1.6, Math.min(18.0, prev.distance + e.deltaY * 0.004)),
+                }));
+              }}
+              className={`absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing ${
+                gpuBackend ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            />
+
+            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/90 tabular-nums bg-void/45 px-2 py-0.5 rounded-[2px]">
               {scene.stage.aspectRatio} · {scene.effect === 'standard-3d' ? 'STANDARD 3D' : 'CYBER FLUID'} · {formatSeedHex(scene.seed)}
+              {gpuBackend ? ` · ${gpuBackend} · ${meshTris}△` : ''}
             </div>
 
-            <div
-              className="whitespace-pre-wrap font-bold px-8 transition-transform duration-150"
-              style={{
-                fontSize: `${Math.min(scene.type.fontSize, 136)}px`,
-                lineHeight: scene.type.lineHeight,
-                letterSpacing: `${scene.type.tracking}em`,
-                textAlign: scene.type.alignment,
-                color: scene.effect === 'cyber-fluid-3d' ? '#F3F1EA' : scene.standard3d.color,
-                textShadow: extrusionShadow,
-                transform: `rotateX(${rx}deg) rotateY(${ry}deg)`,
-                filter: `brightness(${Math.pow(2, scene.stage.exposureEv * 0.35).toFixed(2)})`,
-              }}
-            >
-              {scene.type.text || 'SET\nFORM'}
-            </div>
+            {!gpuBackend && (
+              <div
+                className="whitespace-pre-wrap font-bold px-8 transition-transform duration-150"
+                style={{
+                  fontSize: `${Math.min(scene.type.fontSize, 136)}px`,
+                  lineHeight: scene.type.lineHeight,
+                  letterSpacing: `${scene.type.tracking}em`,
+                  textAlign: scene.type.alignment,
+                  color: scene.effect === 'cyber-fluid-3d' ? '#F3F1EA' : scene.standard3d.color,
+                  textShadow: extrusionShadow,
+                  transform: `rotateX(${rx}deg) rotateY(${ry}deg)`,
+                  filter: `brightness(${Math.pow(2, scene.stage.exposureEv * 0.35).toFixed(2)})`,
+                }}
+              >
+                {scene.type.text || 'SET\nFORM'}
+              </div>
+            )}
           </div>
 
           {dragActive && (

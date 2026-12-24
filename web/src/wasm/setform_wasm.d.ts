@@ -2,6 +2,11 @@
 /* eslint-disable */
 
 /**
+ * Initialize the live `wgpu` viewport (WebGPU primary, WebGL2 fallback) on an `HTMLCanvasElement`.
+ */
+export function create_viewport(canvas: HTMLCanvasElement): Promise<string>;
+
+/**
  * Return the default `SceneIr` serialized as JSON.
  */
 export function default_scene_json(): string;
@@ -10,6 +15,11 @@ export function default_scene_json(): string;
  * Evaluate a deterministic ChaCha8 sequence from a hex or decimal seed.
  */
 export function eval_seed_sequence(seed_u64: bigint, count: number): string;
+
+/**
+ * Store custom TTF/OTF font bytes for subsequent shaping and 3D extrusion.
+ */
+export function load_font_bytes(bytes: Uint8Array | number[]): void;
 
 /**
  * Migrate a legacy `.anitxt.json` payload into a normalized `MigrationReport` JSON string.
@@ -22,7 +32,32 @@ export function migrate_legacy_json(input: string): string;
 export function render_config_json(): string;
 
 /**
- * Shape multi-line UTF-8 text and return fallback layout metrics as JSON.
+ * Render a single deterministic frame at `time_s`.
+ */
+export function render_frame(time_s: number): void;
+
+/**
+ * Resize the active viewport surface and depth buffer.
+ */
+export function resize_viewport(width: number, height: number): void;
+
+/**
+ * Update orbit camera spherical angles and distance independently (no snap on zoom).
+ */
+export function set_orbit_camera(azimuth: number, elevation: number, distance: number): void;
+
+/**
+ * Rebuild and upload the extruded 3D text mesh into the active viewport.
+ */
+export function set_viewport_mesh(text: string, font_size: number, line_height: number, tracking: number, depth: number, bevel_size: number): number;
+
+/**
+ * Update shader, material, lighting, and backdrop parameters on the active viewport.
+ */
+export function set_viewport_params(effect_mode: number, r: number, g: number, b: number, metalness: number, roughness: number, exposure_ev: number, seed_u64: bigint, flow_speed: number, chromatic_shift: number, backdrop_mode: number): void;
+
+/**
+ * Shape multi-line UTF-8 text using loaded font bytes when present.
  */
 export function shape_text_metrics(text: string, font_size: number, line_height: number, tracking: number): string;
 
@@ -30,16 +65,29 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly create_viewport: (a: any) => any;
     readonly default_scene_json: (a: number) => void;
     readonly eval_seed_sequence: (a: number, b: bigint, c: number) => void;
+    readonly load_font_bytes: (a: number, b: number, c: number) => void;
     readonly migrate_legacy_json: (a: number, b: number, c: number) => void;
     readonly render_config_json: (a: number) => void;
+    readonly render_frame: (a: number, b: number) => void;
+    readonly resize_viewport: (a: number, b: number) => void;
+    readonly set_orbit_camera: (a: number, b: number, c: number) => void;
+    readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number) => void;
     readonly shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_10344: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_10346: (a: number, b: number, c: any, d: any) => void;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_export5: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_export6: (a: number, b: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-    readonly __wbindgen_export: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_export2: (a: number, b: number) => number;
-    readonly __wbindgen_export3: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export7: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

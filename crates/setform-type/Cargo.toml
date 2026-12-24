@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+earcutr = "0.4"
 rustybuzz.workspace = true
 serde.workspace = true
 ttf-parser.workspace = true

@@ -13,3 +13,6 @@ setform-core = { path = "../setform-core" }
 setform-render = { path = "../setform-render" }
 setform-type = { path = "../setform-type" }
 wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+wgpu = { version = "24", features = ["webgl"] }

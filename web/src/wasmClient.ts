@@ -1,8 +1,15 @@
 import initWasm, {
+  create_viewport,
   default_scene_json,
   eval_seed_sequence,
+  load_font_bytes,
   migrate_legacy_json,
   render_config_json,
+  render_frame,
+  resize_viewport,
+  set_orbit_camera,
+  set_viewport_mesh,
+  set_viewport_params,
   shape_text_metrics,
 } from './wasm/setform_wasm';
 import {
@@ -88,6 +95,31 @@ function mapAspect(raw: unknown): AspectRatio {
   return '16:9';
 }
 
+function hexToRgbNorm(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return [0.929, 0.922, 0.894];
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return [0.929, 0.922, 0.894];
+  }
+  return [r, g, b];
+}
+
+function backdropToMode(backdrop: BackdropPreset): number {
+  switch (backdrop) {
+    case 'transparent':
+      return 0;
+    case 'warm-proof':
+      return 2;
+    case 'studio-grid':
+      return 3;
+    default:
+      return 1;
+  }
+}
+
 function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
   const t = (rustScene.type as Record<string, unknown> | undefined) ?? {};
   const ep = (rustScene.effectParams as Record<string, unknown> | undefined) ?? {};
@@ -154,7 +186,6 @@ export function migrateJsonWithWasmFallback(rawText: string): MigrationReport & 
         const local = migrateLegacyPayload(rawText);
         return { ...local, viaWasm: false };
       }
-
       const rawReport = JSON.parse(migrate_legacy_json(rawText)) as {
         error?: string;
         scene?: Record<string, unknown>;
@@ -172,7 +203,7 @@ export function migrateJsonWithWasmFallback(rawText: string): MigrationReport & 
         viaWasm: true,
       };
     } catch {
-      // Fall back to pure JS migrator if WASM returns an error on a valid setform schema.
+      // Fall back to pure JS migrator
     }
   }
   return { ...migrateLegacyPayload(rawText), viaWasm: false };
@@ -183,12 +214,9 @@ export function evalSeedPreview(seed: number, count = 4): SeedSequenceResult {
   if (wasmReady) {
     try {
       const parsed = JSON.parse(eval_seed_sequence(BigInt(normalized), count)) as SeedSequenceResult;
-      return {
-        seedHex: parsed.seedHex,
-        values: parsed.values,
-      };
+      return { seedHex: parsed.seedHex, values: parsed.values };
     } catch {
-      // Fall through to deterministic JS preview
+      // Fall through
     }
   }
   const values = Array.from({ length: count }, (_, i) => {
@@ -223,7 +251,7 @@ export function computeShapingMetrics(
         source: 'wasm',
       };
     } catch {
-      // Fall through to JS approximation
+      // Fall through
     }
   }
   const lines = text.split('\n');
@@ -257,7 +285,7 @@ export function loadRenderConfigSummary(): RenderConfigSummary {
         source: 'wasm',
       };
     } catch {
-      // Fall through to static defaults
+      // Fall through
     }
   }
   return {
@@ -270,4 +298,78 @@ export function loadRenderConfigSummary(): RenderConfigSummary {
     bloomEnabled: true,
     source: 'fallback',
   };
+}
+
+export async function mountWgpuViewport(canvas: HTMLCanvasElement): Promise<string | null> {
+  const ready = await initSetformWasm();
+  if (!ready) return null;
+  try {
+    return await create_viewport(canvas);
+  } catch (err) {
+    console.warn('wgpu viewport initialization failed:', err);
+    return null;
+  }
+}
+
+export function syncViewportMesh(scene: SceneIr): number {
+  if (!wasmReady) return 0;
+  try {
+    return set_viewport_mesh(
+      scene.type.text || 'SET\nFORM',
+      scene.type.fontSize,
+      scene.type.lineHeight,
+      scene.type.tracking,
+      Math.max(0.08, scene.standard3d.extrusionDepth / 36),
+      scene.standard3d.bevelSize,
+    );
+  } catch {
+    return 0;
+  }
+}
+
+export function syncViewportParams(scene: SceneIr): void {
+  if (!wasmReady) return;
+  const [r, g, b] = hexToRgbNorm(scene.standard3d.color);
+  set_viewport_params(
+    scene.effect === 'cyber-fluid-3d' ? 1 : 0,
+    r,
+    g,
+    b,
+    scene.standard3d.metalness,
+    scene.standard3d.roughness,
+    scene.stage.exposureEv,
+    BigInt(scene.seed >>> 0),
+    scene.cyberFluid3d.flowSpeed,
+    scene.cyberFluid3d.chromaticShift,
+    backdropToMode(scene.stage.backdrop),
+  );
+}
+
+export function syncOrbitCamera(azimuth: number, elevation: number, distance: number): void {
+  if (!wasmReady) return;
+  set_orbit_camera(azimuth, elevation, distance);
+}
+
+export function syncResizeViewport(width: number, height: number): void {
+  if (!wasmReady) return;
+  resize_viewport(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)));
+}
+
+export function drawViewportFrame(timeS: number): void {
+  if (!wasmReady) return;
+  try {
+    render_frame(timeS);
+  } catch {
+    // Ignore transient surface loss during resize
+  }
+}
+
+export function mountFontBytes(bytes: Uint8Array): boolean {
+  if (!wasmReady) return false;
+  try {
+    load_font_bytes(bytes);
+    return true;
+  } catch {
+    return false;
+  }
 }

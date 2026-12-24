@@ -26,6 +26,9 @@ pub struct OrbitCamera {
     pub azimuth: f32,
     pub elevation: f32,
     pub distance: f32,
+    pub fov_deg: f32,
+    pub target_x: f32,
+    pub target_y: f32,
 }
 
 impl Default for OrbitCamera {
@@ -34,24 +37,31 @@ impl Default for OrbitCamera {
             azimuth: 0.24,
             elevation: 0.14,
             distance: 4.8,
+            fov_deg: 40.0,
+            target_x: 0.0,
+            target_y: 0.0,
         }
     }
 }
 
 impl OrbitCamera {
     pub fn eye_position(&self) -> [f32; 3] {
-        let el = self.elevation.clamp(-1.35, 1.35);
+        let el = self.elevation.clamp(-1.396, 1.396);
         let d = self.distance.clamp(1.6, 18.0);
         let ce = el.cos();
-        [d * ce * self.azimuth.sin(), d * el.sin(), d * ce * self.azimuth.cos()]
+        [
+            self.target_x + d * ce * self.azimuth.sin(),
+            self.target_y + d * el.sin(),
+            d * ce * self.azimuth.cos(),
+        ]
     }
 
     pub fn view_proj(&self, aspect: f32) -> [[f32; 4]; 4] {
         let eye = self.eye_position();
-        let target = [0.0f32, 0.0, 0.0];
+        let target = [self.target_x, self.target_y, 0.0];
         let up = [0.0f32, 1.0, 0.0];
         let view = look_at_rh(eye, target, up);
-        let proj = perspective_rh(40.0f32.to_radians(), aspect.max(0.1), 0.1, 100.0);
+        let proj = perspective_rh(self.fov_deg.clamp(20.0, 90.0).to_radians(), aspect.max(0.1), 0.1, 100.0);
         mul_mat4(proj, view)
     }
 }

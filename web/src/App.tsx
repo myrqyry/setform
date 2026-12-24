@@ -32,6 +32,7 @@ import {
   migrateJsonWithWasmFallback,
   mountFontBytes,
   mountWgpuViewport,
+  syncCameraLensPan,
   syncOrbitCamera,
   syncResizeViewport,
   syncViewportMesh,
@@ -111,11 +112,24 @@ export default function App() {
   const [meshTris, setMeshTris] = useState<number>(0);
   const [fontRev, setFontRev] = useState<number>(0);
   const [meltReset, setMeltReset] = useState<number>(0);
-  const [orbit, setOrbit] = useState({ azimuth: 0.24, elevation: 0.14, distance: 4.8 });
+  const [camHudOpen, setCamHudOpen] = useState<boolean>(true);
+  const [orbit, setOrbit] = useState({
+    azimuth: 0.24,
+    elevation: 0.14,
+    distance: 4.8,
+    fovDeg: 40,
+    targetX: 0,
+    targetY: 0,
+  });
   const [renderConfig, setRenderConfig] = useState<RenderConfigSummary>(() => loadRenderConfigSummary());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const dragRef = useRef<{ active: boolean; x: number; y: number; mode: 'orbit' | 'pan' }>({
+    active: false,
+    x: 0,
+    y: 0,
+    mode: 'orbit',
+  });
 
   const scene = history.present;
   const totalFrames = scene.stage.durationSec * scene.stage.fps;
@@ -204,6 +218,7 @@ export default function App() {
     if (!gpuBackend) return;
     syncViewportParams(scene);
     syncOrbitCamera(orbit.azimuth, orbit.elevation, orbit.distance);
+    syncCameraLensPan(orbit.fovDeg, orbit.targetX, orbit.targetY);
     drawViewportFrame(frame / scene.stage.fps);
   }, [gpuBackend, scene, orbit, frame]);
 
@@ -242,6 +257,34 @@ export default function App() {
     });
   }, []);
 
+  const applyCameraPreset = useCallback(
+    (preset: 'front' | 'three-quarter' | 'low' | 'side' | 'reset') => {
+      if (scene.effect === 'liquid-melt') {
+        const meltMap = {
+          front: { rotX: 0, rotY: 0, rotZ: 0, fov: 45 },
+          'three-quarter': { rotX: -0.55, rotY: 0.35, rotZ: 0.18, fov: 50 },
+          low: { rotX: -1.29, rotY: 0.04, rotZ: 0.92, fov: 50 },
+          side: { rotX: -0.25, rotY: 0.95, rotZ: 0.1, fov: 42 },
+          reset: { rotX: -1.29, rotY: 0.04, rotZ: 0.92, fov: 50 },
+        } as const;
+        commitScene((prev) => ({
+          ...prev,
+          liquidMelt: { ...prev.liquidMelt, ...meltMap[preset] },
+        }));
+        return;
+      }
+      const wgpuMap = {
+        front: { azimuth: 0, elevation: 0, distance: 4.8, fovDeg: 40, targetX: 0, targetY: 0 },
+        'three-quarter': { azimuth: 0.45, elevation: 0.24, distance: 4.8, fovDeg: 40, targetX: 0, targetY: 0 },
+        low: { azimuth: 0.15, elevation: -0.45, distance: 4.6, fovDeg: 52, targetX: 0, targetY: 0 },
+        side: { azimuth: 1.05, elevation: 0.08, distance: 5.0, fovDeg: 38, targetX: 0, targetY: 0 },
+        reset: { azimuth: 0.24, elevation: 0.14, distance: 4.8, fovDeg: 40, targetX: 0, targetY: 0 },
+      } as const;
+      setOrbit(wgpuMap[preset]);
+    },
+    [scene.effect, commitScene],
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -254,12 +297,12 @@ export default function App() {
         setPlaying((p) => !p);
       } else if (e.key === '0' && (e.target as HTMLElement)?.tagName !== 'TEXTAREA' && (e.target as HTMLElement)?.tagName !== 'INPUT') {
         e.preventDefault();
-        setOrbit({ azimuth: 0.24, elevation: 0.14, distance: 4.8 });
+        applyCameraPreset('reset');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, applyCameraPreset]);
 
   useEffect(() => {
     if (!playing) return;
@@ -509,20 +552,34 @@ export default function App() {
 
             <canvas
               ref={canvasRef}
+              onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => {
-                dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+                const isPan = e.shiftKey || e.button === 1 || e.button === 2;
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY, mode: isPan ? 'pan' : 'orbit' };
                 (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
               }}
               onPointerMove={(e) => {
                 if (!dragRef.current.active) return;
                 const dx = e.clientX - dragRef.current.x;
                 const dy = e.clientY - dragRef.current.y;
-                dragRef.current = { active: true, x: e.clientX, y: e.clientY };
-                setOrbit((prev) => ({
-                  ...prev,
-                  azimuth: prev.azimuth - dx * 0.008,
-                  elevation: Math.max(-1.35, Math.min(1.35, prev.elevation + dy * 0.008)),
-                }));
+                const mode = dragRef.current.mode;
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY, mode };
+                if (mode === 'pan') {
+                  setOrbit((prev) => {
+                    const scale = prev.distance * 0.0022;
+                    return {
+                      ...prev,
+                      targetX: Math.max(-4, Math.min(4, prev.targetX - dx * scale)),
+                      targetY: Math.max(-3, Math.min(3, prev.targetY + dy * scale)),
+                    };
+                  });
+                } else {
+                  setOrbit((prev) => ({
+                    ...prev,
+                    azimuth: prev.azimuth - dx * 0.008,
+                    elevation: Math.max(-1.396, Math.min(1.396, prev.elevation + dy * 0.008)),
+                  }));
+                }
               }}
               onPointerUp={(e) => {
                 dragRef.current.active = false;
@@ -580,6 +637,85 @@ export default function App() {
                 ? ` · ${gpuBackend} · ${meshTris}△`
                 : ''}
             </div>
+
+            {scene.effect !== 'ripple-echo' && (
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1">
+                {camHudOpen ? (
+                  <>
+                    <div className="flex items-center gap-0.5 px-1.5 py-1 bg-void/70 backdrop-blur-sm border border-hairline/80 rounded-[2px]">
+                      {([
+                        ['front', 'Front'],
+                        ['three-quarter', '3/4'],
+                        ['low', 'Low'],
+                        ['side', 'Side'],
+                        ['reset', 'Reset'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          onClick={() => applyCameraPreset(key)}
+                          className="h-5 px-1.5 text-[10px] font-mono uppercase tracking-[0.06em] text-muted hover:text-ink hover:bg-elevated/80 rounded-[2px] transition-colors"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <span className="w-px h-3.5 bg-hairline/80 mx-1" />
+                      <button
+                        title={scene.effect === 'liquid-melt' ? 'Wider FOV' : 'Zoom in'}
+                        onClick={() => {
+                          if (scene.effect === 'liquid-melt') {
+                            commitScene((prev) => ({
+                              ...prev,
+                              liquidMelt: { ...prev.liquidMelt, fov: Math.max(22, prev.liquidMelt.fov - 4) },
+                            }));
+                          } else {
+                            setOrbit((prev) => ({ ...prev, distance: Math.max(2, +(prev.distance - 0.5).toFixed(1)) }));
+                          }
+                        }}
+                        className="h-5 w-5 flex items-center justify-center text-[11px] font-mono text-muted hover:text-ink hover:bg-elevated/80 rounded-[2px]"
+                      >
+                        +
+                      </button>
+                      <button
+                        title={scene.effect === 'liquid-melt' ? 'Narrower FOV' : 'Zoom out'}
+                        onClick={() => {
+                          if (scene.effect === 'liquid-melt') {
+                            commitScene((prev) => ({
+                              ...prev,
+                              liquidMelt: { ...prev.liquidMelt, fov: Math.min(80, prev.liquidMelt.fov + 4) },
+                            }));
+                          } else {
+                            setOrbit((prev) => ({ ...prev, distance: Math.min(16, +(prev.distance + 0.5).toFixed(1)) }));
+                          }
+                        }}
+                        className="h-5 w-5 flex items-center justify-center text-[11px] font-mono text-muted hover:text-ink hover:bg-elevated/80 rounded-[2px]"
+                      >
+                        −
+                      </button>
+                      <span className="w-px h-3.5 bg-hairline/80 mx-1" />
+                      <button
+                        title="Hide camera bar"
+                        onClick={() => setCamHudOpen(false)}
+                        className="h-5 px-1 text-[10px] font-mono text-muted/80 hover:text-ink"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div className="pointer-events-none text-[9px] font-mono text-muted/75 bg-void/45 px-1.5 py-0.5 rounded-[2px] tracking-[0.04em]">
+                      {scene.effect === 'liquid-melt'
+                        ? `FOV ${Math.round(scene.liquidMelt.fov)}° · X ${scene.liquidMelt.rotX.toFixed(2)} · Y ${scene.liquidMelt.rotY.toFixed(2)} · 0 reset`
+                        : 'Drag orbit · Shift+drag pan · Scroll zoom · 0 reset'}
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    onClick={() => setCamHudOpen(true)}
+                    className="h-5 px-2 bg-void/65 backdrop-blur-sm border border-hairline/80 rounded-[2px] text-[9px] font-mono uppercase tracking-[0.08em] text-muted hover:text-ink"
+                  >
+                    Cam
+                  </button>
+                )}
+              </div>
+            )}
 
             {!gpuBackend && scene.effect !== 'ripple-echo' && scene.effect !== 'liquid-melt' && (
               <div
@@ -1303,6 +1439,80 @@ export default function App() {
                   suffix="°"
                   onChange={(tiltY) => commitScene((prev) => ({ ...prev, stage: { ...prev.stage, tiltY } }))}
                 />
+
+                <div className="space-y-2.5 pt-2 border-t border-hairline/70">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Camera</span>
+                    <div className="flex gap-1">
+                      {([
+                        ['front', 'Front'],
+                        ['three-quarter', '3/4'],
+                        ['low', 'Low'],
+                        ['side', 'Side'],
+                        ['reset', 'Reset'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          onClick={() => applyCameraPreset(key)}
+                          className="h-5 px-1 text-[9px] font-mono uppercase border border-hairline bg-void hover:border-accent rounded-[2px] text-muted hover:text-ink"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <SliderRow
+                    label="Azimuth"
+                    value={Math.round((orbit.azimuth * 180) / Math.PI)}
+                    min={-180}
+                    max={180}
+                    step={1}
+                    suffix="°"
+                    onChange={(deg) => setOrbit((prev) => ({ ...prev, azimuth: (deg * Math.PI) / 180 }))}
+                  />
+                  <SliderRow
+                    label="Elevation"
+                    value={Math.round((orbit.elevation * 180) / Math.PI)}
+                    min={-80}
+                    max={80}
+                    step={1}
+                    suffix="°"
+                    onChange={(deg) => setOrbit((prev) => ({ ...prev, elevation: (deg * Math.PI) / 180 }))}
+                  />
+                  <SliderRow
+                    label="Distance"
+                    value={orbit.distance}
+                    min={2}
+                    max={16}
+                    step={0.1}
+                    onChange={(distance) => setOrbit((prev) => ({ ...prev, distance }))}
+                  />
+                  <SliderRow
+                    label="Lens FOV"
+                    value={orbit.fovDeg}
+                    min={20}
+                    max={90}
+                    step={1}
+                    suffix="°"
+                    onChange={(fovDeg) => setOrbit((prev) => ({ ...prev, fovDeg }))}
+                  />
+                  <SliderRow
+                    label="Pan X"
+                    value={orbit.targetX}
+                    min={-4}
+                    max={4}
+                    step={0.05}
+                    onChange={(targetX) => setOrbit((prev) => ({ ...prev, targetX }))}
+                  />
+                  <SliderRow
+                    label="Pan Y"
+                    value={orbit.targetY}
+                    min={-3}
+                    max={3}
+                    step={0.05}
+                    onChange={(targetY) => setOrbit((prev) => ({ ...prev, targetY }))}
+                  />
+                </div>
 
                 <label className="flex items-center justify-between pt-1 cursor-pointer">
                   <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Crop Marks</span>

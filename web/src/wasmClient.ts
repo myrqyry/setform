@@ -7,6 +7,7 @@ import initWasm, {
   render_config_json,
   render_frame,
   resize_viewport,
+  set_camera_lens_pan,
   set_orbit_camera,
   set_viewport_mesh,
   set_viewport_params,
@@ -367,6 +368,11 @@ export function syncViewportParams(scene: SceneIr): void {
 export function syncOrbitCamera(azimuth: number, elevation: number, distance: number): void {
   if (!wasmReady) return;
   set_orbit_camera(azimuth, elevation, distance);
+}
+
+export function syncCameraLensPan(fovDeg: number, targetX: number, targetY: number): void {
+  if (!wasmReady) return;
+  set_camera_lens_pan(fovDeg, targetX, targetY);
 }
 
 export function syncResizeViewport(width: number, height: number): void {

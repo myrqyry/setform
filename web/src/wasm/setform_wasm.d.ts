@@ -42,6 +42,11 @@ export function render_frame(time_s: number): void;
 export function resize_viewport(width: number, height: number): void;
 
 /**
+ * Update camera lens FOV (degrees) and pan target offset without disturbing orbit angles.
+ */
+export function set_camera_lens_pan(fov_deg: number, target_x: number, target_y: number): void;
+
+/**
  * Update orbit camera spherical angles and distance independently (no snap on zoom).
  */
 export function set_orbit_camera(azimuth: number, elevation: number, distance: number): void;
@@ -73,12 +78,13 @@ export interface InitOutput {
     readonly render_config_json: (a: number) => void;
     readonly render_frame: (a: number, b: number) => void;
     readonly resize_viewport: (a: number, b: number) => void;
+    readonly set_camera_lens_pan: (a: number, b: number, c: number) => void;
     readonly set_orbit_camera: (a: number, b: number, c: number) => void;
     readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => void;
     readonly shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_10344: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_10346: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_10348: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_10350: (a: number, b: number, c: any, d: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

@@ -198,8 +198,20 @@ pub fn set_orbit_camera(azimuth: f32, elevation: f32, distance: f32) {
     VIEWPORT.with(|slot| {
         if let Some(vp) = slot.borrow_mut().as_mut() {
             vp.camera.azimuth = azimuth;
-            vp.camera.elevation = elevation.clamp(-1.35, 1.35);
+            vp.camera.elevation = elevation.clamp(-1.396, 1.396);
             vp.camera.distance = distance.clamp(1.6, 18.0);
+        }
+    });
+}
+
+/// Update camera lens FOV (degrees) and pan target offset without disturbing orbit angles.
+#[wasm_bindgen]
+pub fn set_camera_lens_pan(fov_deg: f32, target_x: f32, target_y: f32) {
+    VIEWPORT.with(|slot| {
+        if let Some(vp) = slot.borrow_mut().as_mut() {
+            vp.camera.fov_deg = fov_deg.clamp(20.0, 90.0);
+            vp.camera.target_x = target_x.clamp(-6.0, 6.0);
+            vp.camera.target_y = target_y.clamp(-4.0, 4.0);
         }
     });
 }

@@ -13,8 +13,7 @@ import {
   AspectRatio,
   BackdropPreset,
   DEFAULT_SCENE,
-  PRESET_FAMILIES,
-  PROOF_PRESETS,
+  EFFECT_ENTRIES,
   RIPPLE_PALETTES,
   RipplePaletteKey,
   SceneIr,
@@ -419,88 +418,48 @@ export default function App() {
 
       {/* Main Workspace */}
       <div className="flex-1 min-h-0 flex">
-        {/* Left Contact Sheet Rail — 220px */}
+        {/* Left Effects Rail — 220px */}
         <aside className="w-[220px] shrink-0 border-r border-hairline bg-surface flex flex-col">
           <div className="px-3 py-2 border-b border-hairline flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted">Contact Sheet</span>
-            <span className="text-[10px] font-mono tabular-nums text-muted">{PROOF_PRESETS.length}</span>
+            <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted">Effects</span>
+            <span className="text-[10px] font-mono tabular-nums text-muted">{EFFECT_ENTRIES.length}</span>
           </div>
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
-            {PRESET_FAMILIES.map((family) => {
-              const items = PROOF_PRESETS.filter((p) => p.family === family);
-              if (items.length === 0) return null;
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+            {EFFECT_ENTRIES.map((entry) => {
+              const active = scene.effect === entry.id;
               return (
-                <div key={family} className="space-y-1.5">
-                  <div className="px-0.5 flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.14em] text-muted">
-                    <span>{family}</span>
-                    <span className="tabular-nums">{items.length}</span>
+                <button
+                  key={entry.id}
+                  onClick={() => commitScene((prev) => ({ ...prev, effect: entry.id }))}
+                  className={`w-full text-left border rounded-[2px] p-2 transition-colors ${
+                    active ? 'border-accent bg-elevated' : 'border-hairline bg-void/40 hover:border-muted/50'
+                  }`}
+                >
+                  <div
+                    className="h-12 mb-2 rounded-[1px] border border-hairline/70 flex items-center justify-between px-2.5 overflow-hidden"
+                    style={{ backgroundColor: entry.swatchBg }}
+                  >
+                    <span
+                      className="font-bold text-[15px] tracking-wider leading-none"
+                      style={{
+                        color: entry.primary,
+                        textShadow:
+                          entry.id === 'ripple-echo'
+                            ? `0 3px 0 ${entry.accent}, 0 6px 0 #ff2e88`
+                            : entry.id === 'cyber-fluid-3d'
+                              ? `-2px 0 ${entry.accent}aa, 2px 0 ${entry.primary}88`
+                              : `1px 1px 0 ${entry.accent}99`,
+                      }}
+                    >
+                      Aa
+                    </span>
+                    <span className="text-[8px] font-mono uppercase tracking-[0.08em] text-muted">
+                      {entry.tag}
+                    </span>
                   </div>
-                  <div className="space-y-1.5">
-                    {items.map((preset) => {
-                      const active = preset.patch.seed === scene.seed && preset.patch.effect === scene.effect;
-                      return (
-                        <button
-                          key={preset.id}
-                          onClick={() =>
-                            commitScene((prev) => ({
-                              ...prev,
-                              effect: preset.patch.effect,
-                              seed: preset.patch.seed,
-                              type: preset.patch.text ? { ...prev.type, text: preset.patch.text } : prev.type,
-                              standard3d: { ...prev.standard3d, ...preset.patch.standard3d },
-                              cyberFluid3d: { ...prev.cyberFluid3d, ...preset.patch.cyberFluid3d },
-                              rippleEcho: { ...prev.rippleEcho, ...(preset.patch.rippleEcho ?? {}) },
-                              stage: { ...prev.stage, ...preset.patch.stage },
-                            }))
-                          }
-                          className={`w-full text-left border rounded-[2px] p-1.5 transition-colors ${
-                            active ? 'border-accent bg-elevated' : 'border-hairline bg-void/40 hover:border-muted/50'
-                          }`}
-                        >
-                          <div
-                            className="h-11 mb-1.5 rounded-[1px] border border-hairline/70 flex items-center justify-between px-2.5 overflow-hidden relative"
-                            style={{ backgroundColor: preset.swatchBg }}
-                          >
-                            <span
-                              className="font-bold text-[15px] tracking-wider leading-none"
-                              style={{
-                                color: preset.primary,
-                                textShadow:
-                                  preset.patch.effect === 'ripple-echo'
-                                    ? `0 3px 0 ${preset.accent}, 0 6px 0 #ff2e88`
-                                    : preset.patch.effect === 'cyber-fluid-3d'
-                                      ? `-2px 0 ${preset.accent}aa, 2px 0 ${preset.primary}88`
-                                      : `1px 1px 0 ${preset.accent}99`,
-                              }}
-                            >
-                              Aa
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <span
-                                className="w-2.5 h-2.5 rounded-[1px] border border-black/30"
-                                style={{ backgroundColor: preset.primary }}
-                              />
-                              <span
-                                className="w-2.5 h-2.5 rounded-[1px] border border-black/30"
-                                style={{ backgroundColor: preset.accent }}
-                              />
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between px-0.5">
-                            <span className="text-[11px] font-medium text-ink truncate">{preset.label}</span>
-                            <span className="text-[8px] font-mono uppercase text-muted shrink-0 ml-1">
-                              {preset.patch.effect === 'ripple-echo'
-                                ? '2D'
-                                : preset.patch.effect === 'cyber-fluid-3d'
-                                  ? 'FLUID'
-                                  : '3D'}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                  <div className="text-[11px] font-medium text-ink">{entry.label}</div>
+                  <div className="text-[10px] text-muted leading-snug mt-0.5">{entry.description}</div>
+                </button>
               );
             })}
           </div>

@@ -5,29 +5,6 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 const easeConverge = (t: number) => Math.pow(t, 1.7);
 
-function splitTopBottom(text: string): { top: string[]; bottom: string[] } {
-  const cleaned = text.trim();
-  if (!cleaned) {
-    return { top: ['WHO CARES'], bottom: ['TRY AGAIN'] };
-  }
-  if (cleaned.includes('/')) {
-    const [a, ...rest] = cleaned.split('/');
-    return {
-      top: (a.trim() || 'WHO CARES').split('\n'),
-      bottom: (rest.join('/').trim() || 'TRY AGAIN').split('\n'),
-    };
-  }
-  const lines = cleaned.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines.length === 1) {
-    return { top: [lines[0]], bottom: [lines[0]] };
-  }
-  const mid = Math.ceil(lines.length / 2);
-  return {
-    top: lines.slice(0, mid),
-    bottom: lines.slice(mid),
-  };
-}
-
 function backdropFill(backdrop: BackdropPreset): string {
   switch (backdrop) {
     case 'warm-proof':
@@ -89,67 +66,66 @@ export function RippleEchoCanvas({
       ctx.fillRect(0, 0, W, H);
     }
 
-    const { top, bottom } = splitTopBottom(text);
+    const lines = (text.trim() || 'SET\nFORM').split('\n');
     const colors = RIPPLE_PALETTES[params.palette];
     const cx = W / 2;
-    const sizePct = Math.max(8, Math.min(22, (fontScale / 96) * 17));
+    const sizePct = Math.max(8, Math.min(22, (fontScale / 96) * 18));
     const fontSize = Math.min(W * (sizePct / 100), H * (sizePct / 100));
-    const lineHeight = fontSize * 0.86;
+    const lineHeight = fontSize * 0.9;
     const phaseOffset = timeS * (params.speed / 12);
     const layers = Math.max(20, Math.min(140, Math.round(params.density)));
 
-    const drawLines = (lines: string[]) => {
+    // Single centered anchor block receding downward toward a horizon vanishing line/point.
+    const anchorY = H * 0.34;
+    const vanishY = H * 0.78;
+
+    const drawLines = () => {
       lines.forEach((line, idx) => {
         const ly = (idx - (lines.length - 1) / 2) * lineHeight;
         ctx.fillText(line, 0, ly);
       });
     };
 
-    const drawBlock = (lines: string[], anchorY: number, vanishY: number) => {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `900 ${fontSize}px 'IBM Plex Sans', Impact, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${fontSize}px 'IBM Plex Sans', Impact, system-ui, sans-serif`;
 
-      const bands: Array<{ ease: number; color: string }> = [];
-      for (let k = 0; k < layers; k++) {
-        const depth = mod(k + phaseOffset, layers) / layers;
-        bands.push({
-          ease: easeConverge(depth),
-          color: colors[k % colors.length],
-        });
-      }
-      // Draw farthest first so nearer bands occlude farther ones.
-      bands.sort((a, b) => b.ease - a.ease);
+    const bands: Array<{ ease: number; color: string }> = [];
+    for (let k = 0; k < layers; k++) {
+      const depth = mod(k + phaseOffset, layers) / layers;
+      bands.push({
+        ease: easeConverge(depth),
+        color: colors[k % colors.length],
+      });
+    }
+    // Draw farthest first so nearer bands occlude farther ones.
+    bands.sort((a, b) => b.ease - a.ease);
 
-      const sway = params.wave * 0.35 * Math.sin(phaseOffset * 0.12);
+    const sway = params.wave * 0.35 * Math.sin(phaseOffset * 0.12);
 
-      for (const band of bands) {
-        const y = lerp(anchorY, vanishY, band.ease);
-        const scaleY = lerp(1, 0.02, band.ease);
-        const scaleX =
-          params.vanishShape === 'line'
-            ? lerp(1, params.lineWidth / 100, band.ease)
-            : lerp(1, 0.02, band.ease);
-        const x = cx + sway * band.ease;
+    for (const band of bands) {
+      const y = lerp(anchorY, vanishY, band.ease);
+      const scaleY = lerp(1, 0.02, band.ease);
+      const scaleX =
+        params.vanishShape === 'line'
+          ? lerp(1, params.lineWidth / 100, band.ease)
+          : lerp(1, 0.02, band.ease);
+      const x = cx + sway * band.ease;
 
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.scale(scaleX, scaleY);
-        ctx.fillStyle = band.color;
-        drawLines(lines);
-        ctx.restore();
-      }
-
-      // Solid foreground anchor cap drawn on top.
       ctx.save();
-      ctx.translate(cx, anchorY);
-      ctx.fillStyle = params.capColor || '#d4ab55';
-      drawLines(lines);
+      ctx.translate(x, y);
+      ctx.scale(scaleX, scaleY);
+      ctx.fillStyle = band.color;
+      drawLines();
       ctx.restore();
-    };
+    }
 
-    drawBlock(top, H * 0.2, H * 0.44);
-    drawBlock(bottom, H * 0.82, H * 0.56);
+    // Solid foreground anchor cap drawn on top.
+    ctx.save();
+    ctx.translate(cx, anchorY);
+    ctx.fillStyle = params.capColor || '#d4ab55';
+    drawLines();
+    ctx.restore();
   }, [text, params, backdrop, timeS, fontScale]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />;

@@ -158,6 +158,10 @@ pub fn set_viewport_params(
     flow_speed: f32,
     chromatic_shift: f32,
     backdrop_mode: u32,
+    rim_r: f32,
+    rim_g: f32,
+    rim_b: f32,
+    rim_intensity: f32,
 ) {
     VIEWPORT.with(|slot| {
         if let Some(vp) = slot.borrow_mut().as_mut() {
@@ -170,6 +174,8 @@ pub fn set_viewport_params(
             vp.params.flow_speed = flow_speed.max(0.0);
             vp.params.chromatic_shift = chromatic_shift.clamp(0.0, 1.0);
             vp.params.backdrop_mode = backdrop_mode as f32;
+            vp.params.rim_color = [rim_r.clamp(0.0, 1.0), rim_g.clamp(0.0, 1.0), rim_b.clamp(0.0, 1.0)];
+            vp.params.rim_intensity = rim_intensity.clamp(0.0, 4.0);
         }
     });
 }

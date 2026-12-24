@@ -155,11 +155,14 @@ function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
       ior: DEFAULT_SCENE.cyberFluid3d.ior,
       iridescence: typeof cyb.rimBoost === 'number' ? cyb.rimBoost : DEFAULT_SCENE.cyberFluid3d.iridescence,
     },
+    rippleEcho: { ...DEFAULT_SCENE.rippleEcho },
     stage: {
       backdrop: mapBackdrop(st.backdrop),
       aspectRatio: mapAspect(st.aspect),
       showCropMarks: typeof st.showCropMarks === 'boolean' ? st.showCropMarks : DEFAULT_SCENE.stage.showCropMarks,
       exposureEv: typeof st.exposureEv === 'number' ? st.exposureEv : DEFAULT_SCENE.stage.exposureEv,
+      rimColor: DEFAULT_SCENE.stage.rimColor,
+      rimIntensity: DEFAULT_SCENE.stage.rimIntensity,
       tiltX: DEFAULT_SCENE.stage.tiltX,
       tiltY: typeof st.softboxAngleDeg === 'number' ? Math.round((st.softboxAngleDeg - 38) * 0.6 + 12) : DEFAULT_SCENE.stage.tiltY,
       durationSec: typeof rustScene.durationS === 'number' ? rustScene.durationS : DEFAULT_SCENE.stage.durationSec,
@@ -330,6 +333,7 @@ export function syncViewportMesh(scene: SceneIr): number {
 export function syncViewportParams(scene: SceneIr): void {
   if (!wasmReady) return;
   const [r, g, b] = hexToRgbNorm(scene.standard3d.color);
+  const [rr, rg, rb] = hexToRgbNorm(scene.stage.rimColor);
   set_viewport_params(
     scene.effect === 'cyber-fluid-3d' ? 1 : 0,
     r,
@@ -342,6 +346,10 @@ export function syncViewportParams(scene: SceneIr): void {
     scene.cyberFluid3d.flowSpeed,
     scene.cyberFluid3d.chromaticShift,
     backdropToMode(scene.stage.backdrop),
+    rr,
+    rg,
+    rb,
+    scene.stage.rimIntensity,
   );
 }
 

@@ -13,10 +13,14 @@ import {
   AspectRatio,
   BackdropPreset,
   DEFAULT_SCENE,
+  PRESET_FAMILIES,
   PROOF_PRESETS,
+  RIPPLE_PALETTES,
+  RipplePaletteKey,
   SceneIr,
   formatSeedHex,
 } from './types';
+import { RippleEchoCanvas } from './RippleEchoCanvas';
 import {
   RenderConfigSummary,
   computeShapingMetrics,
@@ -421,47 +425,82 @@ export default function App() {
             <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted">Contact Sheet</span>
             <span className="text-[10px] font-mono tabular-nums text-muted">{PROOF_PRESETS.length}</span>
           </div>
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-            {PROOF_PRESETS.map((preset) => {
-              const active = preset.patch.seed === scene.seed && preset.patch.effect === scene.effect;
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
+            {PRESET_FAMILIES.map((family) => {
+              const items = PROOF_PRESETS.filter((p) => p.family === family);
+              if (items.length === 0) return null;
               return (
-                <button
-                  key={preset.id}
-                  onClick={() =>
-                    commitScene((prev) => ({
-                      ...prev,
-                      ...preset.patch,
-                      stage: { ...prev.stage, ...(preset.patch.stage ?? {}) },
-                      standard3d: { ...prev.standard3d, ...(preset.patch.standard3d ?? {}) },
-                      cyberFluid3d: { ...prev.cyberFluid3d, ...(preset.patch.cyberFluid3d ?? {}) },
-                    }))
-                  }
-                  className={`w-full text-left border rounded-[2px] p-2 transition-colors ${
-                    active ? 'border-accent bg-elevated' : 'border-hairline bg-void/40 hover:border-muted/50'
-                  }`}
-                >
-                  <div
-                    className={`h-14 mb-2 rounded-[1px] border border-hairline/70 flex items-center justify-center font-bold text-[15px] tracking-wider ${
-                      preset.patch.effect === 'cyber-fluid-3d' ? 'cyber-fluid-stage text-ink' : 'bg-[#141418] text-ink'
-                    }`}
-                  >
-                    <span
-                      style={{
-                        color: preset.patch.standard3d?.color ?? '#EDEBE4',
-                        textShadow:
-                          preset.patch.effect === 'cyber-fluid-3d'
-                            ? '-2px 0 rgba(232,93,42,0.7), 2px 0 rgba(92,158,255,0.7)'
-                            : '1px 1px 0 #333, 2px 2px 0 #222',
-                      }}
-                    >
-                      Aa
-                    </span>
+                <div key={family} className="space-y-1.5">
+                  <div className="px-0.5 flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.14em] text-muted">
+                    <span>{family}</span>
+                    <span className="tabular-nums">{items.length}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-ink">{preset.label}</span>
-                    <span className="text-[9px] font-mono text-muted">{preset.tag}</span>
+                  <div className="space-y-1.5">
+                    {items.map((preset) => {
+                      const active = preset.patch.seed === scene.seed && preset.patch.effect === scene.effect;
+                      return (
+                        <button
+                          key={preset.id}
+                          onClick={() =>
+                            commitScene((prev) => ({
+                              ...prev,
+                              effect: preset.patch.effect,
+                              seed: preset.patch.seed,
+                              type: preset.patch.text ? { ...prev.type, text: preset.patch.text } : prev.type,
+                              standard3d: { ...prev.standard3d, ...preset.patch.standard3d },
+                              cyberFluid3d: { ...prev.cyberFluid3d, ...preset.patch.cyberFluid3d },
+                              rippleEcho: { ...prev.rippleEcho, ...(preset.patch.rippleEcho ?? {}) },
+                              stage: { ...prev.stage, ...preset.patch.stage },
+                            }))
+                          }
+                          className={`w-full text-left border rounded-[2px] p-1.5 transition-colors ${
+                            active ? 'border-accent bg-elevated' : 'border-hairline bg-void/40 hover:border-muted/50'
+                          }`}
+                        >
+                          <div
+                            className="h-11 mb-1.5 rounded-[1px] border border-hairline/70 flex items-center justify-between px-2.5 overflow-hidden relative"
+                            style={{ backgroundColor: preset.swatchBg }}
+                          >
+                            <span
+                              className="font-bold text-[15px] tracking-wider leading-none"
+                              style={{
+                                color: preset.primary,
+                                textShadow:
+                                  preset.patch.effect === 'ripple-echo'
+                                    ? `0 3px 0 ${preset.accent}, 0 6px 0 #ff2e88`
+                                    : preset.patch.effect === 'cyber-fluid-3d'
+                                      ? `-2px 0 ${preset.accent}aa, 2px 0 ${preset.primary}88`
+                                      : `1px 1px 0 ${preset.accent}99`,
+                              }}
+                            >
+                              Aa
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <span
+                                className="w-2.5 h-2.5 rounded-[1px] border border-black/30"
+                                style={{ backgroundColor: preset.primary }}
+                              />
+                              <span
+                                className="w-2.5 h-2.5 rounded-[1px] border border-black/30"
+                                style={{ backgroundColor: preset.accent }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between px-0.5">
+                            <span className="text-[11px] font-medium text-ink truncate">{preset.label}</span>
+                            <span className="text-[8px] font-mono uppercase text-muted shrink-0 ml-1">
+                              {preset.patch.effect === 'ripple-echo'
+                                ? '2D'
+                                : preset.patch.effect === 'cyber-fluid-3d'
+                                  ? 'FLUID'
+                                  : '3D'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -538,16 +577,32 @@ export default function App() {
                 }));
               }}
               className={`absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing ${
-                gpuBackend ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                gpuBackend && scene.effect !== 'ripple-echo' ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}
             />
 
-            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/90 tabular-nums bg-void/45 px-2 py-0.5 rounded-[2px]">
-              {scene.stage.aspectRatio} · {scene.effect === 'standard-3d' ? 'STANDARD 3D' : 'CYBER FLUID'} · {formatSeedHex(scene.seed)}
-              {gpuBackend ? ` · ${gpuBackend} · ${meshTris}△` : ''}
+            {scene.effect === 'ripple-echo' && (
+              <RippleEchoCanvas
+                text={scene.type.text}
+                params={scene.rippleEcho}
+                backdrop={scene.stage.backdrop}
+                timeS={frame / scene.stage.fps}
+                fontScale={scene.type.fontSize}
+              />
+            )}
+
+            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-[0.14em] text-muted/90 tabular-nums bg-void/55 px-2 py-0.5 rounded-[2px]">
+              {scene.stage.aspectRatio} ·{' '}
+              {scene.effect === 'ripple-echo'
+                ? 'RIPPLE ECHO'
+                : scene.effect === 'standard-3d'
+                  ? 'STANDARD 3D'
+                  : 'CYBER FLUID'}{' '}
+              · {formatSeedHex(scene.seed)}
+              {gpuBackend && scene.effect !== 'ripple-echo' ? ` · ${gpuBackend} · ${meshTris}△` : ''}
             </div>
 
-            {!gpuBackend && (
+            {!gpuBackend && scene.effect !== 'ripple-echo' && (
               <div
                 className="whitespace-pre-wrap font-bold px-8 transition-transform duration-150"
                 style={{
@@ -679,10 +734,11 @@ export default function App() {
               <>
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Engine Mode</span>
-                  <div className="grid grid-cols-2 gap-1">
+                  <div className="grid grid-cols-3 gap-1">
                     {([
-                      ['standard-3d', 'Standard 3D'],
-                      ['cyber-fluid-3d', 'Cyber Fluid'],
+                      ['standard-3d', 'Std 3D'],
+                      ['cyber-fluid-3d', 'Fluid'],
+                      ['ripple-echo', 'Echo'],
                     ] as const).map(([key, label]) => (
                       <button
                         key={key}
@@ -699,7 +755,118 @@ export default function App() {
                   </div>
                 </div>
 
-                {scene.effect === 'standard-3d' ? (
+                {scene.effect === 'ripple-echo' ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Palette</span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(Object.keys(RIPPLE_PALETTES) as RipplePaletteKey[]).map((key) => (
+                          <button
+                            key={key}
+                            onClick={() =>
+                              commitScene((prev) => ({
+                                ...prev,
+                                rippleEcho: { ...prev.rippleEcho, palette: key },
+                              }))
+                            }
+                            className={`h-7 px-1.5 flex items-center justify-between border rounded-[2px] text-[10px] font-mono uppercase ${
+                              scene.rippleEcho.palette === key
+                                ? 'border-accent text-ink bg-elevated'
+                                : 'border-hairline text-muted hover:text-ink'
+                            }`}
+                          >
+                            <span>{key}</span>
+                            <span className="flex gap-[1px]">
+                              {RIPPLE_PALETTES[key].map((c) => (
+                                <span key={c} className="w-1.5 h-2.5" style={{ backgroundColor: c }} />
+                              ))}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Vanish Shape</span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['line', 'point'] as const).map((shape) => (
+                          <button
+                            key={shape}
+                            onClick={() =>
+                              commitScene((prev) => ({
+                                ...prev,
+                                rippleEcho: { ...prev.rippleEcho, vanishShape: shape },
+                              }))
+                            }
+                            className={`h-7 text-[10px] font-mono uppercase border rounded-[2px] ${
+                              scene.rippleEcho.vanishShape === shape
+                                ? 'border-accent text-ink bg-elevated'
+                                : 'border-hairline text-muted hover:text-ink'
+                            }`}
+                          >
+                            {shape}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <SliderRow
+                      label="Speed"
+                      value={scene.rippleEcho.speed}
+                      min={0}
+                      max={200}
+                      step={1}
+                      onChange={(speed) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, speed } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Density"
+                      value={scene.rippleEcho.density}
+                      min={20}
+                      max={140}
+                      step={1}
+                      onChange={(density) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, density } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Wave"
+                      value={scene.rippleEcho.wave}
+                      min={0}
+                      max={60}
+                      step={1}
+                      onChange={(wave) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, wave } }))
+                      }
+                    />
+                    <SliderRow
+                      label="Line Width"
+                      value={scene.rippleEcho.lineWidth}
+                      min={5}
+                      max={70}
+                      step={1}
+                      suffix="%"
+                      onChange={(lineWidth) =>
+                        commitScene((prev) => ({ ...prev, rippleEcho: { ...prev.rippleEcho, lineWidth } }))
+                      }
+                    />
+                    <label className="flex items-center justify-between pt-1">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Cap Color</span>
+                      <input
+                        type="color"
+                        value={scene.rippleEcho.capColor}
+                        onChange={(e) =>
+                          commitScene((prev) => ({
+                            ...prev,
+                            rippleEcho: { ...prev.rippleEcho, capColor: e.target.value },
+                          }))
+                        }
+                        className="w-8 h-6 bg-transparent border border-hairline rounded-[2px] cursor-pointer"
+                      />
+                    </label>
+                  </>
+                ) : scene.effect === 'standard-3d' ? (
                   <>
                     <SliderRow
                       label="Extrusion"

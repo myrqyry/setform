@@ -4,6 +4,7 @@ struct Uniforms {
     base_color: vec4<f32>,      // rgb = color, a = metalness
     pbr_params: vec4<f32>,      // x = roughness, y = exposure_ev, z = time, w = seed_norm
     mode_params: vec4<f32>,     // x = mode (0=std3d, 1=cyber), y = flow_speed, z = chromatic_shift, w = backdrop_mode
+    rim_color: vec4<f32>,       // rgb = custom rim/accent color, a = rim intensity
 };
 
 @group(0) @binding(0)
@@ -35,7 +36,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
         let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
         let seed_phase = u.pbr_params.w * 6.283185;
         let wave = sin(pos.x * 3.1 + t * 1.8 + seed_phase) * cos(pos.y * 2.7 - t * 1.3);
-        let disp = wave * 0.045 * (0.4 + u.mode_params.z);
+        let disp = wave * 0.042 * (0.35 + u.mode_params.z);
         pos += norm * disp;
         norm = normalize(norm + vec3<f32>(wave * 0.18, cos(pos.x * 2.3 + t) * 0.12, 0.0));
     }
@@ -60,35 +61,35 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let l2_dir = normalize(vec3<f32>(-3.8, 1.5, 3.0));
     let l3_dir = normalize(vec3<f32>(0.0, 3.0, -3.5));
 
-    let l1_col = vec3<f32>(1.0, 0.96, 0.92) * 2.4;
-    let l2_col = vec3<f32>(0.76, 0.84, 1.0) * 1.0;
-    let l3_col = vec3<f32>(1.0, 0.45, 0.22) * 1.8;
+    let l1_col = vec3<f32>(1.0, 0.96, 0.92) * 2.35;
+    let l2_col = vec3<f32>(0.76, 0.84, 1.0) * 1.05;
+    let rim_col = u.rim_color.rgb * max(u.rim_color.a, 0.0);
 
-    let shininess = mix(96.0, 10.0, roughness);
+    let shininess = mix(112.0, 8.0, roughness);
     let ndl1 = max(dot(N, l1_dir), 0.0);
     let ndl2 = max(dot(N, l2_dir), 0.0);
     let ndl3 = max(dot(N, l3_dir), 0.0);
 
     let spec1 = pow(max(dot(N, normalize(l1_dir + V)), 0.0), shininess);
-    let spec2 = pow(max(dot(N, normalize(l2_dir + V)), 0.0), shininess * 0.6);
-    let spec3 = pow(max(dot(N, normalize(l3_dir + V)), 0.0), shininess * 0.4);
+    let spec2 = pow(max(dot(N, normalize(l2_dir + V)), 0.0), shininess * 0.65);
+    let spec3 = pow(max(dot(N, normalize(l3_dir + V)), 0.0), shininess * 0.45);
 
-    let fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    let fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
 
     var albedo = u.base_color.rgb;
     if (u.mode_params.x > 0.5) {
         let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
-        let shift = u.mode_params.z * 2.2;
-        let phase = fresnel * 4.5 + in.world_pos.x * 0.7 + in.world_pos.y * 0.5 + t * 0.9 + u.pbr_params.w * 6.283;
-        let irid = 0.5 + 0.5 * cos(phase + vec3<f32>(0.0, 2.094 + shift * 0.35, 4.188 - shift * 0.35));
-        albedo = mix(vec3<f32>(0.18, 0.19, 0.24), irid, 0.68 + fresnel * 0.32);
+        let shift = u.mode_params.z;
+        let phase = fresnel * 3.8 + in.world_pos.x * 0.65 + in.world_pos.y * 0.45 + t * 0.85 + u.pbr_params.w * 6.283;
+        let irid = mix(u.base_color.rgb, u.rim_color.rgb, 0.5 + 0.5 * cos(phase + shift * 2.2));
+        albedo = mix(u.base_color.rgb * 0.72, irid, 0.58 + fresnel * 0.42);
     }
 
-    let diffuse = albedo * (1.0 - metalness * 0.75) * (ndl1 * l1_col + ndl2 * l2_col + ndl3 * l3_col * 0.5);
-    let spec_tint = mix(vec3<f32>(0.95), albedo, metalness);
-    let specular = spec_tint * (spec1 * l1_col + spec2 * l2_col * 0.65 + spec3 * l3_col * 0.9) * (0.35 + (1.0 - roughness) * 0.9);
-    let ambient = albedo * vec3<f32>(0.12, 0.12, 0.15) * 0.65;
-    let rim = l3_col * fresnel * (0.28 + u.mode_params.x * 0.55);
+    let diffuse = albedo * (1.0 - metalness * 0.78) * (ndl1 * l1_col + ndl2 * l2_col + ndl3 * rim_col * 0.45);
+    let spec_tint = mix(vec3<f32>(0.96), albedo, metalness);
+    let specular = spec_tint * (spec1 * l1_col + spec2 * l2_col * 0.65 + spec3 * rim_col * 0.85) * (0.3 + (1.0 - roughness) * 0.95);
+    let ambient = albedo * vec3<f32>(0.16, 0.16, 0.19) * 0.75;
+    let rim = rim_col * fresnel * (0.35 + u.mode_params.x * 0.5);
 
     let hdr = (ambient + diffuse + specular + rim) * exposure;
     let mapped = agx_tonemap(hdr);

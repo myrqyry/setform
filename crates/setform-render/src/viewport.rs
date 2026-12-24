@@ -16,6 +16,7 @@ pub struct ViewportUniforms {
     pub base_color: [f32; 4],
     pub pbr_params: [f32; 4],
     pub mode_params: [f32; 4],
+    pub rim_color: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -118,6 +119,8 @@ pub struct ViewportParams {
     pub flow_speed: f32,
     pub chromatic_shift: f32,
     pub backdrop_mode: f32,    // 0=checker, 1=matte dark, 2=paper white, 3=chroma green
+    pub rim_color: [f32; 3],
+    pub rim_intensity: f32,
 }
 
 impl Default for ViewportParams {
@@ -132,6 +135,8 @@ impl Default for ViewportParams {
             flow_speed: 1.0,
             chromatic_shift: 0.35,
             backdrop_mode: 1.0,
+            rim_color: [1.0, 0.45, 0.22],
+            rim_intensity: 1.8,
         }
     }
 }
@@ -237,6 +242,7 @@ impl WgpuViewport {
             base_color: [params.color[0], params.color[1], params.color[2], params.metalness],
             pbr_params: [params.roughness, params.exposure_ev, 0.0, params.seed_norm],
             mode_params: [params.effect_mode, params.flow_speed, params.chromatic_shift, params.backdrop_mode],
+            rim_color: [params.rim_color[0], params.rim_color[1], params.rim_color[2], params.rim_intensity],
         };
 
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -415,6 +421,12 @@ impl WgpuViewport {
                 self.params.flow_speed,
                 self.params.chromatic_shift,
                 self.params.backdrop_mode,
+            ],
+            rim_color: [
+                self.params.rim_color[0],
+                self.params.rim_color[1],
+                self.params.rim_color[2],
+                self.params.rim_intensity,
             ],
         };
         self.queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));

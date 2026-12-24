@@ -16,8 +16,16 @@ import {
   PROOF_PRESETS,
   SceneIr,
   formatSeedHex,
-  migrateLegacyPayload,
 } from './types';
+import {
+  RenderConfigSummary,
+  computeShapingMetrics,
+  evalSeedPreview,
+  getDefaultSceneFromWasm,
+  initSetformWasm,
+  loadRenderConfigSummary,
+  migrateJsonWithWasmFallback,
+} from './wasmClient';
 
 type InspectorTab = 'type' | 'look' | 'stage';
 
@@ -87,10 +95,36 @@ export default function App() {
   const [frame, setFrame] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [wasmStatus, setWasmStatus] = useState<'loading' | 'wasm' | 'fallback'>('loading');
+  const [renderConfig, setRenderConfig] = useState<RenderConfigSummary>(() => loadRenderConfigSummary());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const scene = history.present;
   const totalFrames = scene.stage.durationSec * scene.stage.fps;
+
+  useEffect(() => {
+    let active = true;
+    void initSetformWasm().then((ready) => {
+      if (!active) return;
+      setWasmStatus(ready ? 'wasm' : 'fallback');
+      setRenderConfig(loadRenderConfigSummary());
+      if (ready) {
+        const wasmScene = getDefaultSceneFromWasm();
+        if (wasmScene) {
+          setHistory((h) => (h.past.length === 0 ? { ...h, present: wasmScene } : h));
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const seedPreview = useMemo(() => evalSeedPreview(scene.seed, 4), [scene.seed, wasmStatus]);
+  const shapingMetrics = useMemo(
+    () => computeShapingMetrics(scene.type.text, scene.type.fontSize, scene.type.lineHeight, scene.type.tracking),
+    [scene.type.text, scene.type.fontSize, scene.type.lineHeight, scene.type.tracking, wasmStatus],
+  );
 
   const commitScene = useCallback((updater: (prev: SceneIr) => SceneIr) => {
     setHistory((h) => {
@@ -163,11 +197,12 @@ export default function App() {
     try {
       if (file.name.endsWith('.json')) {
         const text = await file.text();
-        const report = migrateLegacyPayload(text);
+        const report = migrateJsonWithWasmFallback(text);
         commitScene(() => report.scene);
+        const via = report.viaWasm ? 'WASM' : 'JS';
         setNotice(
           report.sourceFormat === 'anitxt-legacy'
-            ? `Migrated ${file.name} (${report.repairedFields.length} repaired)`
+            ? `Migrated ${file.name} via ${via} (${report.repairedFields.length} repaired)`
             : `Loaded ${file.name}`,
         );
       } else if (/\.(ttf|otf|woff2?)$/i.test(file.name)) {
@@ -238,7 +273,7 @@ export default function App() {
             <span className="text-[13px] font-semibold tracking-[0.06em] uppercase">Setform</span>
           </div>
           <span className="text-[10px] font-mono uppercase tracking-[0.1em] px-1.5 py-0.5 border border-hairline bg-elevated text-muted rounded-[2px]">
-            Sprint 1
+            {wasmStatus === 'wasm' ? 'WASM Live' : wasmStatus === 'loading' ? 'WASM…' : 'JS Fallback'}
           </span>
           {notice && <span className="text-[11px] font-mono text-accent">{notice}</span>}
         </div>
@@ -496,6 +531,21 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+
+                <div className="p-2 border border-hairline bg-void/70 rounded-[2px] space-y-1 text-[10px] font-mono">
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="uppercase tracking-[0.08em]">Shaping ({shapingMetrics.source})</span>
+                    <span className="text-ink tabular-nums">
+                      {shapingMetrics.lineCount}L · {shapingMetrics.glyphCount}G
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted">
+                    <span>Bounds</span>
+                    <span className="text-ink tabular-nums">
+                      {Math.round(shapingMetrics.totalWidth)} × {Math.round(shapingMetrics.totalHeight)} px
+                    </span>
+                  </div>
+                </div>
               </>
             )}
 
@@ -694,6 +744,30 @@ export default function App() {
                     className="accent-accent"
                   />
                 </label>
+
+                <div className="p-2 border border-hairline bg-void/70 rounded-[2px] space-y-1.5 text-[10px] font-mono">
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="uppercase tracking-[0.08em]">Render Rig</span>
+                    <span className="text-ink">{renderConfig.lightCount} softboxes</span>
+                  </div>
+                  <div className="text-ink/90 truncate">{renderConfig.rigName}</div>
+                  <div className="flex items-center justify-between text-muted">
+                    <span>Backend</span>
+                    <span className="text-ink uppercase">{renderConfig.preferredBackend}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted">
+                    <span>Tone Map</span>
+                    <span className="text-ink uppercase">
+                      {renderConfig.toneMapper} · {renderConfig.bloomEnabled ? 'bloom' : 'flat'}
+                    </span>
+                  </div>
+                  <div className="pt-1 border-t border-hairline/70 flex items-center justify-between text-muted">
+                    <span>ChaCha8</span>
+                    <span className="text-ink tabular-nums">
+                      {seedPreview.values.slice(0, 3).map((v) => v.toFixed(2)).join(' ')}
+                    </span>
+                  </div>
+                </div>
               </>
             )}
           </div>

@@ -116,10 +116,10 @@ pub struct CameraConfig {
 impl Default for CameraConfig {
     fn default() -> Self {
         Self {
-            azimuth: 0.24,
-            elevation: 0.14,
-            distance: 4.8,
-            fov_deg: 40.0,
+            azimuth: 0.44,
+            elevation: 0.22,
+            distance: 4.1,
+            fov_deg: 38.0,
             target_x: 0.0,
             target_y: 0.0,
         }
@@ -152,18 +152,18 @@ pub struct Standard3dParams {
 impl Default for Standard3dParams {
     fn default() -> Self {
         Self {
-            extrusion_depth: 16.0,
-            bevel_size: 0.05,
-            bevel_segments: 5,
-            bevel_profile: BevelProfile::Chamfer,
-            metalness: 0.88,
-            roughness: 0.24,
-            clearcoat: 0.0,
-            clearcoat_roughness: 0.08,
+            extrusion_depth: 20.0,
+            bevel_size: 0.08,
+            bevel_segments: 6,
+            bevel_profile: BevelProfile::Round,
+            metalness: 1.0,
+            roughness: 0.06,
+            clearcoat: 0.3,
+            clearcoat_roughness: 0.04,
             anisotropy: 0.0,
             sheen: 0.15,
             env_intensity: 1.25,
-            color: "#EDEBE4".to_string(),
+            color: "#ECEEF2".to_string(),
             cap_override: None,
             bevel_override: None,
             side_override: None,
@@ -214,6 +214,19 @@ pub enum VanishShape {
     Point,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EchoRenderStyle {
+    #[default]
+    #[serde(rename = "stack")]
+    Stack,
+    #[serde(rename = "wire")]
+    Wire,
+    #[serde(rename = "tunnel")]
+    Tunnel,
+    #[serde(rename = "blueprint")]
+    Blueprint,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RippleEchoParams {
@@ -224,6 +237,7 @@ pub struct RippleEchoParams {
     pub wave: f32,
     pub line_width: f32,
     pub vanish_shape: VanishShape,
+    pub render_style: EchoRenderStyle,
     pub cap_color: String,
     pub anchor_y: f32,
     pub vanish_y: f32,
@@ -245,6 +259,7 @@ impl Default for RippleEchoParams {
             wave: 8.0,
             line_width: 14.0,
             vanish_shape: VanishShape::Line,
+            render_style: EchoRenderStyle::Stack,
             cap_color: "#d4ab55".to_string(),
             anchor_y: 0.34,
             vanish_y: 0.78,
@@ -312,7 +327,7 @@ impl Default for TypeConfig {
     fn default() -> Self {
         Self {
             text: "SET\nFORM".to_string(),
-            font_slug: "ibm-plex-sans".to_string(),
+            font_slug: "inter-display-black".to_string(),
             font_size: 96.0,
             line_height: 0.94,
             tracking: 0.04,
@@ -350,22 +365,22 @@ pub struct StageConfig {
 impl Default for StageConfig {
     fn default() -> Self {
         Self {
-            backdrop: BackdropPreset::DarkroomSlate,
+            backdrop: BackdropPreset::VoidBlack,
             aspect_ratio: AspectRatio::Landscape16x9,
             show_crop_marks: true,
-            exposure_ev: 0.1,
-            rim_color: "#E85D2A".to_string(),
-            rim_intensity: 1.85,
-            key_angle_deg: 36.0,
-            fill_ratio: 0.45,
-            env_preset: EnvPreset::DarkroomStripboxes,
+            exposure_ev: 0.15,
+            rim_color: "#B8D4FF".to_string(),
+            rim_intensity: 2.2,
+            key_angle_deg: 32.0,
+            fill_ratio: 0.35,
+            env_preset: EnvPreset::ChromeCyclorama,
             bloom_enabled: true,
-            bloom_threshold: 1.05,
-            bloom_intensity: 0.24,
-            halation: 0.14,
-            grain_strength: 0.04,
-            vignette: 0.22,
-            chromatic_aberration: 0.0,
+            bloom_threshold: 0.95,
+            bloom_intensity: 0.34,
+            halation: 0.08,
+            grain_strength: 0.025,
+            vignette: 0.24,
+            chromatic_aberration: 0.06,
             tilt_x: -8.0,
             tilt_y: 12.0,
             duration_sec: 4.0,
@@ -397,7 +412,7 @@ impl Default for SceneIr {
             schema_version: SCHEMA_VERSION,
             seed: DEFAULT_SEED,
             effect: EffectKind::Standard3d,
-            preset_id: None,
+            preset_id: Some("mercury-proof".to_string()),
             r#type: TypeConfig::default(),
             standard3d: Standard3dParams::default(),
             cyber_fluid3d: CyberFluid3dParams::default(),

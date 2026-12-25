@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::ir::{
-    AspectRatio, BackdropPreset, BevelProfile, EffectKind, EnvPreset, MaterialSlotOverride,
-    SceneIr, TextAlignment, VanishShape, SCHEMA_VERSION,
+    AspectRatio, BackdropPreset, BevelProfile, EchoRenderStyle, EffectKind, EnvPreset,
+    MaterialSlotOverride, SceneIr, TextAlignment, VanishShape, SCHEMA_VERSION,
 };
 use crate::prng::parse_seed_hex;
 
@@ -19,8 +19,8 @@ pub struct MigrationReport {
 fn normalize_font_slug(slug: &str, repairs: &mut Vec<String>) -> String {
     let trimmed = slug.trim();
     if trimmed.is_empty() {
-        repairs.push("fontSlug missing or empty -> defaulted to ibm-plex-sans".to_string());
-        return "ibm-plex-sans".to_string();
+        repairs.push("fontSlug missing or empty -> defaulted to inter-display-black".to_string());
+        return "inter-display-black".to_string();
     }
     match trimmed.to_ascii_lowercase().as_str() {
         "droid" | "droid_sans" | "droid-sans" | "droidsans" => {
@@ -320,6 +320,14 @@ fn apply_ripple_echo_map(scene: &mut SceneIr, obj: &Map<String, Value>) {
             _ => VanishShape::Line,
         };
     }
+    if let Some(s) = read_str(obj, "renderStyle") {
+        scene.ripple_echo.render_style = match s.trim().to_ascii_lowercase().as_str() {
+            "wire" => EchoRenderStyle::Wire,
+            "tunnel" => EchoRenderStyle::Tunnel,
+            "blueprint" => EchoRenderStyle::Blueprint,
+            _ => EchoRenderStyle::Stack,
+        };
+    }
     if let Some(c) = read_str(obj, "capColor") {
         scene.ripple_echo.cap_color = c.to_string();
     }
@@ -450,7 +458,7 @@ pub fn migrate_scene_json(raw: &str) -> Result<MigrationReport, String> {
     {
         scene.r#type.font_slug = normalize_font_slug(slug, &mut repairs);
     } else {
-        repairs.push("fontSlug missing -> defaulted to ibm-plex-sans".to_string());
+        repairs.push("fontSlug missing -> defaulted to inter-display-black".to_string());
     }
 
     if let Some(t) = type_obj {

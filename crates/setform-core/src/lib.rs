@@ -5,9 +5,10 @@ pub mod prng;
 
 pub use history::HistoryRing;
 pub use ir::{
-    AspectRatio, BackdropPreset, BevelProfile, CameraConfig, CyberFluid3dParams, EffectKind,
-    EnvPreset, LiquidMeltParams, MaterialSlotOverride, RippleEchoParams, SceneIr, StageConfig,
-    Standard3dParams, TextAlignment, TypeConfig, VanishShape, DEFAULT_SEED, SCHEMA_VERSION,
+    AspectRatio, BackdropPreset, BevelProfile, CameraConfig, CyberFluid3dParams, EchoRenderStyle,
+    EffectKind, EnvPreset, LiquidMeltParams, MaterialSlotOverride, RippleEchoParams, SceneIr,
+    StageConfig, Standard3dParams, TextAlignment, TypeConfig, VanishShape, DEFAULT_SEED,
+    SCHEMA_VERSION,
 };
 pub use migrate::{migrate_anitxt_json, migrate_scene_json, MigrationReport};
 pub use prng::{format_seed_hex, parse_seed_hex, ChaCha8};

@@ -80,6 +80,7 @@ export function useViewportBridge({
   }
 
   // Initialize WASM module and hydrate canonical default SceneIr
+  // (embedded InterDisplay-Black.otf is compiled directly into setform-type for frame-0 3D text)
   useEffect(() => {
     let active = true;
     void initSetformWasm().then((ready) => {

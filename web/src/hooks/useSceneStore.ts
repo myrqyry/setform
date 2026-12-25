@@ -14,7 +14,7 @@ import type { HistoryTxApi } from '../components/SliderRow';
 import { filterPresets } from '../components/fuzzy';
 import type { CameraPresetKey, CommitSceneFn } from '../components/stageConstants';
 
-const APPLY_MASK_STORAGE_KEY = 'setform.applyMask.v1';
+const APPLY_MASK_STORAGE_KEY = 'setform.applyMask.v2';
 
 function loadSavedApplyMask(): ApplyLayerMask {
   try {

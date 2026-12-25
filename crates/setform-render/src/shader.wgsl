@@ -31,7 +31,7 @@ struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    @location(3) meta: vec4<f32>, // x = region_id (0=cap,1=bevel,2=side,3=back), y = glyph_norm, z = line_norm, w = depth_t
+    @location(3) v_meta: vec4<f32>, // x = region_id (0=cap,1=bevel,2=side,3=back), y = glyph_norm, z = line_norm, w = depth_t
 };
 
 struct VertexOut {
@@ -39,7 +39,7 @@ struct VertexOut {
     @location(0) world_pos: vec3<f32>,
     @location(1) world_norm: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    @location(3) meta: vec4<f32>,
+    @location(3) v_meta: vec4<f32>,
 };
 
 fn srgb_to_linear_ch(c: f32) -> f32 {
@@ -287,20 +287,63 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.world_pos = pos;
     out.world_norm = norm;
     out.uv = in.uv;
-    out.meta = in.meta;
+    out.v_meta = in.v_meta;
     out.clip_pos = u.view_proj * vec4<f32>(pos, 1.0);
     return out;
 }
 
+fn hash31(p: vec3<f32>) -> f32 {
+    var p3 = fract(p * 0.1031);
+    p3 += vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+fn value_noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (vec3<f32>(3.0) - 2.0 * f);
+
+    let n000 = hash31(i + vec3<f32>(0.0, 0.0, 0.0));
+    let n100 = hash31(i + vec3<f32>(1.0, 0.0, 0.0));
+    let n010 = hash31(i + vec3<f32>(0.0, 1.0, 0.0));
+    let n110 = hash31(i + vec3<f32>(1.0, 1.0, 0.0));
+    let n001 = hash31(i + vec3<f32>(0.0, 0.0, 1.0));
+    let n101 = hash31(i + vec3<f32>(1.0, 0.0, 1.0));
+    let n011 = hash31(i + vec3<f32>(0.0, 1.0, 1.0));
+    let n111 = hash31(i + vec3<f32>(1.0, 1.0, 1.0));
+
+    let nx00 = mix(n000, n100, u.x);
+    let nx10 = mix(n010, n110, u.x);
+    let nx01 = mix(n001, n101, u.x);
+    let nx11 = mix(n011, n111, u.x);
+    let nxy0 = mix(nx00, nx10, u.y);
+    let nxy1 = mix(nx01, nx11, u.y);
+    return mix(nxy0, nxy1, u.z);
+}
+
+// Per-pixel analytic liquid ripple normal gradient for Cyberslop / Dichroic Oil / Acid Foil / Smoked Quartz
+fn fluid_ripple_grad(p: vec3<f32>, t: f32, seed_phase: f32, turb: f32, visc: f32) -> vec2<f32> {
+    let freq = mix(2.2, 6.8, turb);
+    let speed = mix(1.4, 0.45, visc);
+    let w1x = p.x * freq + t * 1.1 * speed + seed_phase;
+    let w1y = p.y * (freq * 0.92) - t * 0.85 * speed + seed_phase * 0.7;
+    let w2x = (p.x * 0.72 + p.y * 0.68) * (freq * 1.75) - t * 1.45 * speed + seed_phase * 1.3;
+    let w2y = (p.y * 0.75 - p.x * 0.65) * (freq * 1.65) + t * 1.2 * speed;
+
+    let gx = cos(w1x) * cos(w1y) * 0.68 + cos(w2x) * sin(w2y) * 0.45;
+    let gy = -sin(w1x) * sin(w1y) * 0.68 + sin(w2x) * cos(w2y) * 0.45;
+    let amp = mix(0.22, 0.62, turb) * mix(1.15, 0.62, visc * 0.6);
+    return vec2<f32>(gx, gy) * amp;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let N = normalize(in.world_norm);
+    var N = normalize(in.world_norm);
     let V = normalize(u.camera_pos.xyz - in.world_pos);
-    let ndotv = max(dot(N, V), 1e-4);
     let exposure = pow(2.0, u.pbr_params.y);
 
     // Resolve per-region material overrides (0=front_cap, 1=bevel, 2=side_wall, 3=back_cap)
-    let region_id = u32(round(in.meta.x));
+    let region_id = u32(round(in.v_meta.x));
     var albedo_srgb = u.base_color.rgb;
     var metalness = clamp(u.base_color.a, 0.0, 1.0);
     var roughness = clamp(u.pbr_params.x, 0.045, 1.0);
@@ -337,43 +380,80 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let irid_strength = clamp(u.optics.w, 0.0, 2.0);
     let is_cyber = u.mode_params.x > 0.5;
 
-    // Subtle brushed micro-grain modulation along UV.x when anisotropy is active
-    if (anisotropy > 0.05) {
-        let brush = sin(in.uv.y * 140.0 + in.meta.y * 19.0) * 0.5 + 0.5;
-        let brush2 = sin(in.uv.y * 310.0 + in.uv.x * 7.0) * 0.5 + 0.5;
-        let streak = (brush * 0.65 + brush2 * 0.35) - 0.5;
-        roughness = clamp(roughness + streak * 0.06 * anisotropy, 0.045, 1.0);
+    let base_tbn = build_tangent_frame(N, in.world_pos, in.uv);
+    let T_base = base_tbn[0];
+    let B_base = base_tbn[1];
+
+    // Surface micro-sculpture per material regime so every preset has distinct tactile identity
+    if (is_cyber) {
+        let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
+        let turb = clamp(u.fluid_params.x, 0.0, 1.0);
+        let visc = clamp(u.fluid_params.y, 0.0, 1.0);
+        let grad = fluid_ripple_grad(in.world_pos, t, u.pbr_params.w * TAU, turb, visc);
+        N = normalize(N + T_base * grad.x + B_base * grad.y);
+    } else {
+        // Subtle macro pillow crown on mirror-chrome & high-gloss caps so studio horizon bands sweep across letters
+        if (region_id == 0u && ((metalness > 0.85 && roughness < 0.16) || clearcoat > 0.7)) {
+            let crown_uv = (in.uv - vec2<f32>(0.5)) * 2.0;
+            let crown_amt = select(0.14, 0.24, metalness > 0.85 && roughness < 0.16);
+            N = normalize(N + vec3<f32>(crown_uv.x * crown_amt, crown_uv.y * crown_amt, 0.0));
+        }
+
+        // Visible brushed-metal grain grooves when anisotropy is active (e.g., Monolith Brass)
+        if (anisotropy > 0.05) {
+            let gy = in.world_pos.y * 85.0 + in.v_meta.y * 19.0;
+            let gx = in.world_pos.x * 11.0;
+            let brush1 = sin(gy + sin(gx) * 0.4);
+            let brush2 = sin(gy * 2.35 + gx * 1.7);
+            let groove = (brush1 * 0.65 + brush2 * 0.35);
+            roughness = clamp(roughness + groove * 0.09 * anisotropy, 0.045, 1.0);
+            N = normalize(N + B_base * (groove * 0.14 * anisotropy));
+            albedo = albedo * (1.0 + groove * 0.07 * anisotropy);
+        }
+
+        // Tactile cast-concrete / cotton-paper grain on matte dielectrics (Brutalist Cast, Vellum Emboss)
+        if (metalness < 0.15 && roughness > 0.58) {
+            let grain_scale = select(28.0, 52.0, sheen > 0.2);
+            let n_hi = value_noise3(in.world_pos * grain_scale);
+            let n_lo = value_noise3(in.world_pos * (grain_scale * 0.35) + vec3<f32>(4.7, 1.9, 8.3));
+            let bump = (n_hi * 0.6 + n_lo * 0.4) - 0.5;
+            let bump_amp = (roughness - 0.55) * 0.32;
+            N = normalize(N + (T_base * bump + B_base * (n_lo - 0.5)) * bump_amp);
+            albedo = albedo * (1.0 + bump * 0.14);
+        }
     }
+
+    let ndotv = max(dot(N, V), 1e-4);
 
     // Physical dielectric F0 from IOR
     let ior_ratio = (ior - 1.0) / (ior + 1.0);
     let dielectric_f0 = clamp(ior_ratio * ior_ratio, 0.02, 0.16);
     var f0 = mix(vec3<f32>(dielectric_f0), albedo, metalness);
 
-    // Physical thin-film iridescence in Cyberslop mode
+    // Physical thin-film spectral iridescence in Cyberslop mode
     if (is_cyber) {
         let t = u.pbr_params.z * max(u.mode_params.y, 0.05);
         let shift = u.mode_params.z;
         let irid_shift = u.fluid_params.w;
         let cos_theta_t = sqrt(max(1.0 - (1.0 - ndotv * ndotv) / (ior * ior), 0.01));
-        let thickness = 260.0 + irid_shift * 95.0 + sin(in.world_pos.x * 1.3 + in.world_pos.y * 0.9 + in.meta.y * 2.1 + t * 0.9 + u.pbr_params.w * TAU) * (140.0 + shift * 220.0);
+        let ripple_phase = sin(in.world_pos.x * 2.1 + in.world_pos.y * 1.7 + in.v_meta.y * 2.3 + t * 1.1 + u.pbr_params.w * TAU);
+        let thickness = 280.0 + irid_shift * 115.0 + ripple_phase * (190.0 + shift * 260.0);
         let opd = 2.0 * ior * thickness * cos_theta_t;
         let film = thin_film_spectrum(opd);
-        let irid_tint = mix(film, mix(film, rim_lin * 1.4, 0.35), shift);
-        let irid_mix = clamp(irid_strength * 0.72, 0.0, 1.0);
-        albedo = mix(albedo, mix(albedo * 0.45, irid_tint, 0.8), irid_mix * (0.45 + 0.55 * (1.0 - ndotv)));
-        f0 = mix(f0, clamp(irid_tint * 0.95, vec3<f32>(0.04), vec3<f32>(1.0)), irid_mix * 0.65);
+        let irid_tint = mix(film, mix(film, rim_lin * 1.5, 0.38), shift);
+        let irid_mix = clamp(irid_strength * 0.85, 0.0, 1.0);
+        albedo = mix(albedo, mix(albedo * 0.35, irid_tint, 0.88), irid_mix * (0.45 + 0.55 * (1.0 - ndotv)));
+        f0 = mix(f0, clamp(irid_tint * 1.05, vec3<f32>(0.04), vec3<f32>(1.0)), irid_mix * 0.78);
     }
 
     let diffuse_albedo = albedo * (1.0 - metalness);
     let alpha = max(roughness * roughness, 0.002);
     let cc_alpha = max(cc_roughness * cc_roughness, 0.001);
-    let at = max(alpha * (1.0 + anisotropy * 0.85), 0.002);
-    let ab = max(alpha * (1.0 - anisotropy * 0.72), 0.002);
+    let at = max(alpha * (1.0 + anisotropy * 0.92), 0.002);
+    let ab = max(alpha * (1.0 - anisotropy * 0.78), 0.002);
 
-    let tbn = build_tangent_frame(N, in.world_pos, in.uv);
-    let T = tbn[0];
-    let B = tbn[1];
+    let T = normalize(T_base - N * dot(N, T_base));
+    let B = normalize(cross(N, T));
 
     // Fdez-Aguera multiscatter energy compensation
     let dfg = env_brdf_approx(roughness, ndotv);
@@ -383,13 +463,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // 3-softbox studio rig direct lights (key, fill, rim)
     let key_ang = u.light_params.x;
     let fill_ratio = clamp(u.light_params.y, 0.0, 2.0);
-    let l1_dir = normalize(vec3<f32>(sin(key_ang) * 5.5, 4.0, cos(key_ang) * 5.5));
+    let l1_dir = normalize(vec3<f32>(sin(key_ang) * 5.5, 4.2, cos(key_ang) * 5.2));
     let l2_dir = normalize(vec3<f32>(-sin(key_ang) * 4.8, 1.5, cos(key_ang) * 3.8));
     let l3_dir = normalize(vec3<f32>(0.0, 3.0, -3.5));
 
-    let l1_rad = vec3<f32>(1.0, 0.95, 0.88) * 2.9;
+    let l1_rad = vec3<f32>(1.0, 0.95, 0.88) * 3.1;
     let l2_rad = vec3<f32>(0.68, 0.80, 1.0) * (2.2 * fill_ratio);
-    let l3_rad = rim_lin * (rim_intensity * 1.9);
+    let l3_rad = rim_lin * (rim_intensity * 2.1);
 
     var direct = eval_direct_light(N, V, T, B, l1_dir, l1_rad, diffuse_albedo, f0, energy_comp, alpha, anisotropy, at, ab, clearcoat, cc_alpha, sheen, sheen_color);
     direct += eval_direct_light(N, V, T, B, l2_dir, l2_rad, diffuse_albedo, f0, energy_comp, alpha, anisotropy, at, ab, clearcoat, cc_alpha, sheen, sheen_color);
@@ -400,7 +480,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (anisotropy > 0.01) {
         let aniso_t = cross(B, V);
         let aniso_n = normalize(cross(aniso_t, B));
-        bent_n = normalize(mix(N, aniso_n, anisotropy * clamp(roughness * 1.6, 0.0, 0.75)));
+        bent_n = normalize(mix(N, aniso_n, anisotropy * clamp(roughness * 1.6, 0.0, 0.78)));
     }
     let R = reflect(-V, bent_n);
     let env_spec = sample_studio_env(R, roughness);
@@ -408,85 +488,119 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     let f_ibl = f_schlick_roughness(ndotv, f0, roughness);
     let ibl_spec = env_spec * (f0 * dfg.x + vec3<f32>(dfg.y)) * energy_comp;
-    let ibl_diff = env_diff * diffuse_albedo * (vec3<f32>(1.0) - f_ibl) * 0.65;
+    let ibl_diff = env_diff * diffuse_albedo * (vec3<f32>(1.0) - f_ibl) * 0.62;
     var ibl = (ibl_diff + ibl_spec) * env_intensity;
 
     if (clearcoat > 0.005) {
         let R_cc = reflect(-V, N);
         let env_cc = sample_studio_env(R_cc, cc_roughness);
         let f_cc_ibl = f_schlick_roughness(ndotv, vec3<f32>(0.04), cc_roughness).x;
-        ibl = ibl * (1.0 - clearcoat * f_cc_ibl) + env_cc * (clearcoat * f_cc_ibl * env_intensity);
+        ibl = ibl * (1.0 - clearcoat * f_cc_ibl) + env_cc * (clearcoat * f_cc_ibl * env_intensity * 1.35);
     }
 
-    // Stylized refractive glass transmission (for Smoked Quartz & high-IOR low-metalness optics)
-    let auto_glass = select(0.0, clamp((ior - 1.49) * 8.0, 0.0, 0.75) * (1.0 - metalness), is_cyber);
+    // Sculptural depth AO along extruded side walls so 3D slabs separate crisply from front caps
+    let depth_t = clamp(in.v_meta.w, 0.0, 1.0);
+    var cavity_ao = 1.0;
+    if (region_id == 2u) {
+        cavity_ao = mix(0.92, 0.56, depth_t);
+    } else if (region_id == 1u) {
+        cavity_ao = mix(1.06, 0.88, depth_t);
+    }
+
+    // Stylized refractive crystal/glass transmission (for Smoked Quartz & high-IOR low-metalness optics)
+    let auto_glass = select(0.0, clamp((ior - 1.49) * 12.0, 0.0, 0.90) * (1.0 - metalness), is_cyber);
     let transmission = clamp(max(u.optics.y, auto_glass), 0.0, 0.95);
-    var color_hdr = direct + ibl;
+    var color_hdr = (direct + ibl) * cavity_ao;
     if (transmission > 0.01) {
-        let eta_r = 1.0 / max(ior - 0.03, 1.01);
+        let eta_r = 1.0 / max(ior - 0.055, 1.01);
         let eta_g = 1.0 / max(ior, 1.01);
-        let eta_b = 1.0 / max(ior + 0.03, 1.01);
+        let eta_b = 1.0 / max(ior + 0.055, 1.01);
         let refr_r = refract(-V, N, eta_r);
         let refr_g = refract(-V, N, eta_g);
         let refr_b = refract(-V, N, eta_b);
-        let t_r = sample_studio_env(select(R, refr_r, dot(refr_r, refr_r) > 0.01), roughness * 0.35).r;
-        let t_g = sample_studio_env(select(R, refr_g, dot(refr_g, refr_g) > 0.01), roughness * 0.35).g;
-        let t_b = sample_studio_env(select(R, refr_b, dot(refr_b, refr_b) > 0.01), roughness * 0.35).b;
-        let refr_env = vec3<f32>(t_r, t_g, t_b) * env_intensity;
-        // Beer-Lambert thickness absorption modulated by extrusion depth_t
-        let thickness = 0.65 + (1.0 - abs(in.meta.w * 2.0 - 1.0)) * 0.85;
-        let absorption = exp(-(vec3<f32>(1.0) - clamp(albedo, vec3<f32>(0.05), vec3<f32>(0.98))) * thickness * 1.4);
-        let glass_f = f_schlick(ndotv, vec3<f32>(dielectric_f0));
-        color_hdr = mix(color_hdr, refr_env * absorption * (vec3<f32>(1.0) - glass_f) + ibl_spec * env_intensity + direct, transmission);
+        let t_r = sample_studio_env(select(R, refr_r, dot(refr_r, refr_r) > 0.01), roughness * 0.25).r;
+        let t_g = sample_studio_env(select(R, refr_g, dot(refr_g, refr_g) > 0.01), roughness * 0.25).g;
+        let t_b = sample_studio_env(select(R, refr_b, dot(refr_b, refr_b) > 0.01), roughness * 0.25).b;
+        let refr_env = vec3<f32>(t_r, t_g, t_b) * (env_intensity * 1.45);
+        // Beer-Lambert thickness absorption + internal edge caustic boost
+        let thickness = 0.55 + (1.0 - abs(depth_t * 2.0 - 1.0)) * 0.95;
+        let absorption = exp(-(vec3<f32>(1.0) - clamp(albedo * 1.35, vec3<f32>(0.08), vec3<f32>(0.98))) * thickness * 1.15);
+        let glass_f = f_schlick(ndotv, vec3<f32>(max(dielectric_f0, 0.06)));
+        let internal_caustic = pow(1.0 - ndotv, 2.2) * rim_lin * 0.95;
+        let glass_col = refr_env * absorption * (vec3<f32>(1.0) - glass_f)
+            + env_spec * glass_f * (env_intensity * 1.8)
+            + direct * 1.15
+            + internal_caustic;
+        color_hdr = mix(color_hdr, glass_col, transmission);
     }
 
     // Grazing studio rim kicker & per-region emissive accent
     let fresnel_exp = clamp(u.fluid_params.z, 0.6, 8.0);
     let rim_fresnel = pow(1.0 - ndotv, fresnel_exp);
-    let rim_kicker = rim_lin * rim_intensity * rim_fresnel * (0.28 + select(0.0, 0.48, is_cyber));
-    let emit = albedo * emissive * 2.6;
+    let rim_kicker = rim_lin * rim_intensity * rim_fresnel * (0.34 + select(0.0, 0.65, is_cyber));
+    let emit = albedo * emissive * 3.4;
 
     let hdr = (color_hdr + rim_kicker + emit) * exposure;
     let hdr_enc = max(u.light_params.w, 0.01);
     return vec4<f32>(max(hdr, vec3<f32>(0.0)) * hdr_enc, 1.0);
 }
 
+struct BgVertOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
 @vertex
-fn vs_bg(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+fn vs_bg(@builtin(vertex_index) idx: u32) -> BgVertOut {
     var positions = array<vec2<f32>, 3>(
         vec2<f32>(-1.0, -3.0),
         vec2<f32>(-1.0, 1.0),
         vec2<f32>(3.0, 1.0),
     );
-    return vec4<f32>(positions[idx], 0.9999, 1.0);
+    let p = positions[idx];
+    var out: BgVertOut;
+    out.clip_pos = vec4<f32>(p, 0.9999, 1.0);
+    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return out;
 }
 
 @fragment
-fn fs_bg(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_bg(in: BgVertOut) -> @location(0) vec4<f32> {
     let mode = u32(round(u.mode_params.w));
     let hdr_enc = max(u.light_params.w, 0.01);
-    var lin = srgb_to_linear(vec3<f32>(0.071, 0.071, 0.086));
+    let centered = in.uv - vec2<f32>(0.5);
+    let radial = clamp(1.0 - dot(centered, centered) * 2.2, 0.0, 1.0);
+    let shadow_pool = exp(-dot((in.uv - vec2<f32>(0.52, 0.56)) * vec2<f32>(1.5, 2.3), (in.uv - vec2<f32>(0.52, 0.56)) * vec2<f32>(1.5, 2.3)));
+
+    // Darkroom Slate with subtle studio cyclorama key pool
+    let slate_base = vec3<f32>(0.058, 0.060, 0.075);
+    let slate_lit = vec3<f32>(0.112, 0.115, 0.142);
+    var lin = srgb_to_linear(mix(slate_base, slate_lit, radial * 0.72));
+
     if (mode == 2u) {
-        // Warm Proof #F2F0EA
-        lin = srgb_to_linear(vec3<f32>(0.949, 0.941, 0.918));
+        // Warm Proof #F2F0EA with soft studio paper lighting & gentle cast shadow under specimen
+        let paper = mix(vec3<f32>(0.885, 0.872, 0.842), vec3<f32>(0.962, 0.953, 0.928), radial);
+        let cast_sh = mix(paper, paper * vec3<f32>(0.83, 0.815, 0.79), shadow_pool * 0.42);
+        lin = srgb_to_linear(cast_sh);
     } else if (mode == 4u) {
-        // Chroma Green #00B140
+        // Chroma Green #00B140 (flat for clean keying)
         lin = srgb_to_linear(vec3<f32>(0.0, 0.694, 0.251));
     } else if (mode == 3u) {
         // Studio Grid #0E0E12 with crisp darkroom registration lines
-        let gx = fract(frag_coord.x / 40.0);
-        let gy = fract(frag_coord.y / 40.0);
+        let gx = fract(in.clip_pos.x / 40.0);
+        let gy = fract(in.clip_pos.y / 40.0);
         let line = select(0.0, 1.0, gx < 0.025 || gy < 0.025);
-        let base = vec3<f32>(0.055, 0.055, 0.070);
-        let grid = vec3<f32>(0.145, 0.145, 0.165);
+        let base = mix(vec3<f32>(0.045, 0.047, 0.062), vec3<f32>(0.078, 0.082, 0.104), radial);
+        let grid = vec3<f32>(0.165, 0.175, 0.205);
         lin = srgb_to_linear(mix(base, grid, line * 0.65));
     } else if (mode == 5u) {
-        // Void Black #0B0B0D
-        lin = srgb_to_linear(vec3<f32>(0.043, 0.043, 0.051));
+        // Void Black #0B0B0D with faint atmospheric studio lift behind the silhouette
+        let void_c = mix(vec3<f32>(0.032, 0.033, 0.040), vec3<f32>(0.068, 0.070, 0.086), radial * 0.65);
+        lin = srgb_to_linear(void_c);
     } else if (mode == 0u) {
         // Checkerboard alpha preview
-        let cx = u32(floor(frag_coord.x / 16.0));
-        let cy = u32(floor(frag_coord.y / 16.0));
+        let cx = u32(floor(in.clip_pos.x / 16.0));
+        let cy = u32(floor(in.clip_pos.y / 16.0));
         let even = ((cx + cy) & 1u) == 0u;
         let c = select(0.11, 0.16, even);
         lin = srgb_to_linear(vec3<f32>(c, c, c + 0.015));

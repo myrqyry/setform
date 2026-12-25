@@ -4,6 +4,11 @@ use ttf_parser::{Face as TtfFace, GlyphId, OutlineBuilder};
 
 pub const MAX_FONT_BYTES: usize = 32 * 1024 * 1024;
 
+/// Embedded default display typeface (Inter Display Black, OFL-1.1, Latin + Greek subset)
+/// so 3D extrusion always renders real typographic letterforms on frame 0 without requiring
+/// a manual font upload.
+pub const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/InterDisplay-Black.otf");
+
 /// Validate incoming font bytes (`E-32`) via magic-byte inspection and full `ttf-parser` +
 /// `rustybuzz` parse checks before committing them to runtime state.
 /// Explicitly rejects WOFF/WOFF2 containers and truncated/corrupt payloads so invalid uploads
@@ -229,7 +234,10 @@ pub fn shape_multiline(
     let size = font_size.max(1.0);
     let lh = line_height.max(0.5);
     let step_y = size * lh;
-    let buzz_face = font_bytes.and_then(|bytes| BuzzFace::from_slice(bytes, 0));
+    let effective_font = font_bytes
+        .filter(|b| validate_font_bytes(b).is_ok())
+        .or(Some(DEFAULT_FONT_BYTES));
+    let buzz_face = effective_font.and_then(|bytes| BuzzFace::from_slice(bytes, 0));
     let mut lines = Vec::new();
     let mut total_width: f32 = 0.0;
 
@@ -1205,7 +1213,9 @@ pub fn extrude_multiline_aligned(
     bevel: BevelConfig,
 ) -> ExtrudedMesh {
     let norm_size = 1.0f32;
-    let valid_font = font_bytes.filter(|b| validate_font_bytes(b).is_ok());
+    let valid_font = font_bytes
+        .filter(|b| validate_font_bytes(b).is_ok())
+        .or(Some(DEFAULT_FONT_BYTES));
     let layout = shape_multiline(text, valid_font, norm_size, line_height, tracking);
     let mut mesh = ExtrudedMesh::default();
     let has_font = valid_font.is_some();
@@ -1273,6 +1283,22 @@ pub fn extrude_multiline_aligned(
             }
 
             cursor_x += g.x_advance;
+        }
+    }
+
+    // Center actual extruded glyph bounds vertically around Y=0 (and horizontally when centered)
+    if !mesh.vertices.is_empty() {
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for v in &mesh.vertices {
+            min_y = min_y.min(v.position[1]);
+            max_y = max_y.max(v.position[1]);
+        }
+        if min_y.is_finite() && max_y.is_finite() {
+            let cy = (min_y + max_y) * 0.5;
+            for v in &mut mesh.vertices {
+                v.position[1] -= cy;
+            }
         }
     }
 

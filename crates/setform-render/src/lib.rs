@@ -163,4 +163,30 @@ mod tests {
         let comp = CompositorConfig::default();
         assert_eq!(comp.tone_mapper, ToneMapper::AgX);
     }
+
+    #[test]
+    fn wgsl_shaders_parse_and_validate_with_naga() {
+        for (name, src) in [
+            ("shader.wgsl", include_str!("shader.wgsl")),
+            ("post.wgsl", include_str!("post.wgsl")),
+        ] {
+            let parsed = naga::front::wgsl::parse_str(src);
+            assert!(
+                parsed.is_ok(),
+                "{name} failed WGSL parse:\n{}",
+                parsed.as_ref().err().map(|e| e.emit_to_string(src)).unwrap_or_default()
+            );
+            let module = parsed.expect("validated above");
+            let mut validator = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            );
+            let validated = validator.validate(&module);
+            assert!(
+                validated.is_ok(),
+                "{name} failed naga validation: {:?}",
+                validated.err()
+            );
+        }
+    }
 }

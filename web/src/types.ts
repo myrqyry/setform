@@ -48,6 +48,8 @@ export interface CameraConfig {
   targetY: number;
 }
 
+export type EchoRenderStyle = 'stack' | 'wire' | 'tunnel' | 'blueprint';
+
 export interface RippleEchoParams {
   palette: RipplePaletteKey;
   colors: [string, string, string, string];
@@ -56,6 +58,7 @@ export interface RippleEchoParams {
   wave: number;
   lineWidth: number;
   vanishShape: 'line' | 'point';
+  renderStyle: EchoRenderStyle;
   capColor: string;
   anchorY: number;
   vanishY: number;
@@ -216,10 +219,10 @@ export const EFFECT_ENTRIES: EffectEntry[] = [
 ];
 
 export const DEFAULT_CAMERA: CameraConfig = {
-  azimuth: 0.24,
-  elevation: 0.14,
-  distance: 4.8,
-  fovDeg: 40,
+  azimuth: 0.44,
+  elevation: 0.22,
+  distance: 4.1,
+  fovDeg: 38,
   targetX: 0,
   targetY: 0,
 };
@@ -228,28 +231,28 @@ export const DEFAULT_SCENE: SceneIr = {
   schemaVersion: SCHEMA_VERSION,
   seed: DEFAULT_SEED,
   effect: 'standard-3d',
-  presetId: 'obsidian-safelight',
+  presetId: 'mercury-proof',
   type: {
     text: 'SET\nFORM',
-    fontSlug: 'ibm-plex-sans',
+    fontSlug: 'inter-display-black',
     fontSize: 96,
     lineHeight: 0.94,
     tracking: 0.04,
     alignment: 'center',
   },
   standard3d: {
-    extrusionDepth: 16,
-    bevelSize: 0.05,
-    bevelSegments: 5,
-    bevelProfile: 'chamfer',
-    metalness: 0.88,
-    roughness: 0.24,
-    clearcoat: 0.0,
-    clearcoatRoughness: 0.08,
+    extrusionDepth: 20,
+    bevelSize: 0.08,
+    bevelSegments: 6,
+    bevelProfile: 'round',
+    metalness: 1.0,
+    roughness: 0.06,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.04,
     anisotropy: 0.0,
     sheen: 0.15,
     envIntensity: 1.25,
-    color: '#EDEBE4',
+    color: '#ECEEF2',
   },
   cyberFluid3d: {
     flowSpeed: 1.0,
@@ -272,6 +275,7 @@ export const DEFAULT_SCENE: SceneIr = {
     wave: 8,
     lineWidth: 14,
     vanishShape: 'line',
+    renderStyle: 'stack',
     capColor: '#d4ab55',
     anchorY: 0.34,
     vanishY: 0.78,
@@ -296,22 +300,22 @@ export const DEFAULT_SCENE: SceneIr = {
     fov: 50,
   },
   stage: {
-    backdrop: 'darkroom-slate',
+    backdrop: 'void-black',
     aspectRatio: '16:9',
     showCropMarks: true,
-    exposureEv: 0.1,
-    rimColor: '#E85D2A',
-    rimIntensity: 1.85,
-    keyAngleDeg: 36,
-    fillRatio: 0.45,
-    envPreset: 'darkroom-stripboxes',
+    exposureEv: 0.15,
+    rimColor: '#B8D4FF',
+    rimIntensity: 2.2,
+    keyAngleDeg: 32,
+    fillRatio: 0.35,
+    envPreset: 'chrome-cyclorama',
     bloomEnabled: true,
-    bloomThreshold: 1.05,
-    bloomIntensity: 0.24,
-    halation: 0.14,
-    grainStrength: 0.04,
-    vignette: 0.22,
-    chromaticAberration: 0.0,
+    bloomThreshold: 0.95,
+    bloomIntensity: 0.34,
+    halation: 0.08,
+    grainStrength: 0.025,
+    vignette: 0.24,
+    chromaticAberration: 0.06,
     tiltX: -8,
     tiltY: 12,
     durationSec: 4,

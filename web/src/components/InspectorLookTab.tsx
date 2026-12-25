@@ -268,6 +268,35 @@ export function InspectorLookTab({
           </div>
 
           <div className="space-y-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Render Style</span>
+            <div className="grid grid-cols-2 gap-1">
+              {([
+                ['stack', 'Stack'],
+                ['wire', 'Wire'],
+                ['tunnel', 'Tunnel'],
+                ['blueprint', 'Blueprint'],
+              ] as const).map(([styleKey, styleLabel]) => (
+                <button
+                  key={styleKey}
+                  onClick={() =>
+                    commitScene((prev) => ({
+                      ...prev,
+                      rippleEcho: { ...prev.rippleEcho, renderStyle: styleKey },
+                    }))
+                  }
+                  className={`h-7 text-[10px] font-mono uppercase border rounded-[2px] ${
+                    (scene.rippleEcho.renderStyle ?? 'stack') === styleKey
+                      ? 'border-accent text-ink bg-elevated'
+                      : 'border-hairline text-muted hover:text-ink'
+                  }`}
+                >
+                  {styleLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
             <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-muted">Vanish Shape</span>
             <div className="grid grid-cols-2 gap-1">
               {(['line', 'point'] as const).map((shape) => (

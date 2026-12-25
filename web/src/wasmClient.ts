@@ -281,7 +281,7 @@ export function syncViewportMesh(scene: SceneIr): number {
       scene.type.lineHeight,
       scene.type.tracking,
       scene.type.alignment,
-      Math.max(0.08, scene.standard3d.extrusionDepth / 36),
+      Math.max(0.12, scene.standard3d.extrusionDepth / 20),
       scene.standard3d.bevelSize,
       Math.max(1, Math.min(12, Math.round(scene.standard3d.bevelSegments))),
       scene.standard3d.bevelProfile,

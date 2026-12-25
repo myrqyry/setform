@@ -147,94 +147,98 @@ fn eval_studio_radiance(preset: StudioEnvPreset, dir: [f32; 3], roughness: f32) 
 
     match preset {
         StudioEnvPreset::DarkroomStripboxes => {
-            // Deep obsidian studio dome with subtle cool-slate horizon bounce
-            let base = mix3([0.025, 0.026, 0.034], [0.09, 0.095, 0.125], up_t);
-            let floor_bounce = horizon_band(y, -0.35, 0.18, 0.12, roughness);
-            let mut col = add3(base, scale3([0.16, 0.17, 0.22], floor_bounce));
+            // Deep obsidian studio dome with high-contrast narrow vertical stripboxes
+            let base = mix3([0.015, 0.016, 0.024], [0.06, 0.068, 0.095], up_t);
+            let floor_bounce = horizon_band(y, -0.38, 0.14, 0.10, roughness);
+            let mut col = add3(base, scale3([0.14, 0.15, 0.22], floor_bounce));
 
-            // Key vertical strip softbox (front-right-high)
-            let key = rect_softbox(dir, [0.58, 0.54, 0.61], 0.16, 0.44, 0.04, roughness);
-            col = add3(col, scale3([6.8, 6.45, 6.0], key));
+            // Razor-crisp diagonal/vertical key stripbox angled across front-right
+            let key = rect_softbox(dir, [0.46, 0.42, 0.78], 0.11, 0.48, 0.025, roughness);
+            col = add3(col, scale3([8.5, 8.0, 7.2], key));
 
-            // Cool fill softbox (front-left)
-            let fill = rect_softbox(dir, [-0.72, 0.22, 0.65], 0.26, 0.36, 0.08, roughness);
-            col = add3(col, scale3([2.4, 2.85, 3.6], fill));
+            // Secondary specular kicker near front-left for bevel edge glints
+            let fill = rect_softbox(dir, [-0.62, 0.18, 0.76], 0.14, 0.40, 0.04, roughness);
+            col = add3(col, scale3([3.2, 4.0, 5.4], fill));
 
             // Overhead darkroom kicker bar
-            let top = rect_softbox(dir, [0.0, 0.94, 0.32], 0.55, 0.10, 0.04, roughness);
-            col = add3(col, scale3([4.2, 3.9, 3.6], top));
+            let top = rect_softbox(dir, [0.0, 0.92, 0.38], 0.58, 0.09, 0.03, roughness);
+            col = add3(col, scale3([5.4, 5.0, 4.6], top));
 
             // Rear safelight rim tube
-            let rim = rect_softbox(dir, [-0.25, 0.42, -0.87], 0.48, 0.12, 0.05, roughness);
-            col = add3(col, scale3([5.2, 2.1, 0.85], rim));
+            let rim = rect_softbox(dir, [-0.25, 0.42, -0.87], 0.52, 0.14, 0.04, roughness);
+            col = add3(col, scale3([6.8, 2.5, 0.9], rim));
 
             col
         }
         StudioEnvPreset::ChromeCyclorama => {
-            // High-contrast studio infinity wall + dark negative-fill flags for iconic liquid chrome
-            let sky = mix3([0.03, 0.035, 0.045], [0.24, 0.27, 0.34], up_t);
-            let horizon_bright = horizon_band(y, 0.06, 0.14, 0.03, roughness);
-            let upper_stripe = horizon_band(y, 0.56, 0.11, 0.025, roughness);
-            let lower_bounce = horizon_band(y, -0.42, 0.16, 0.06, roughness);
+            // Iconic liquid-chrome studio: razor-sharp dark negative-fill flags alternating with bright lightboxes
+            let sky = mix3([0.015, 0.02, 0.032], [0.16, 0.19, 0.26], up_t);
+            let horizon_bright = horizon_band(y, -0.02, 0.075, 0.015, roughness);
+            let upper_stripe = horizon_band(y, 0.46, 0.09, 0.018, roughness);
+            let lower_bounce = horizon_band(y, -0.44, 0.14, 0.04, roughness);
 
             let mut col = sky;
-            col = add3(col, scale3([4.6, 4.9, 5.5], horizon_bright));
-            col = add3(col, scale3([7.8, 7.9, 8.2], upper_stripe));
-            col = add3(col, scale3([1.25, 1.35, 1.55], lower_bounce));
+            col = add3(col, scale3([7.2, 7.6, 8.6], horizon_bright));
+            col = add3(col, scale3([9.5, 9.6, 10.2], upper_stripe));
+            col = add3(col, scale3([1.8, 2.0, 2.5], lower_bounce));
 
-            // Crisp dark negative-fill studio flags carving sharp chrome contrast bands
-            let neg_band = horizon_band(y, -0.14, 0.10, 0.02, roughness);
-            let neg_cut = 1.0 - neg_band * (0.92 - roughness * 0.45).max(0.2);
+            // Sharp dark studio negative-fill flags carving black bands across chrome faces
+            let neg_mid = horizon_band(y, 0.18, 0.11, 0.015, roughness);
+            let neg_low = horizon_band(y, -0.22, 0.09, 0.015, roughness);
+            let neg_cut = (1.0 - neg_mid * (0.96 - roughness * 0.5).max(0.25))
+                * (1.0 - neg_low * (0.92 - roughness * 0.45).max(0.25));
             col = scale3(col, neg_cut);
 
-            // Tall bright cyclorama flank panels
-            let left_panel = rect_softbox(dir, [-0.82, 0.32, 0.48], 0.18, 0.55, 0.03, roughness);
-            let right_panel = rect_softbox(dir, [0.80, 0.28, 0.52], 0.16, 0.52, 0.03, roughness);
-            let zenith = rect_softbox(dir, [0.0, 0.98, 0.16], 0.60, 0.26, 0.05, roughness);
-            col = add3(col, scale3([6.2, 6.6, 7.4], left_panel));
-            col = add3(col, scale3([7.4, 7.2, 6.9], right_panel));
-            col = add3(col, scale3([5.6, 5.8, 6.2], zenith));
+            // Front-hemisphere studio lightboxes positioned so 3/4 hero cameras catch sharp chrome sweeps
+            let front_strip = rect_softbox(dir, [0.32, 0.34, 0.88], 0.08, 0.46, 0.015, roughness);
+            let left_panel = rect_softbox(dir, [-0.68, 0.28, 0.68], 0.14, 0.56, 0.02, roughness);
+            let right_panel = rect_softbox(dir, [0.76, 0.22, 0.61], 0.14, 0.52, 0.02, roughness);
+            let zenith = rect_softbox(dir, [0.0, 0.96, 0.26], 0.62, 0.20, 0.03, roughness);
+            col = add3(col, scale3([9.8, 10.2, 11.4], front_strip));
+            col = add3(col, scale3([7.4, 8.2, 9.6], left_panel));
+            col = add3(col, scale3([8.8, 8.4, 7.8], right_panel));
+            col = add3(col, scale3([6.8, 7.1, 7.8], zenith));
 
             col
         }
         StudioEnvPreset::WarmEditorial => {
-            // Soft warm skylight + parchment bounce cards for Vellum Emboss & Monolith Brass
-            let base = mix3([0.16, 0.14, 0.11], [0.58, 0.54, 0.47], up_t);
+            // Directional warm architectural daylight + dark shadow side for sculptural relief
+            let base = mix3([0.06, 0.05, 0.04], [0.34, 0.30, 0.25], up_t);
             let mut col = base;
 
-            let key = rect_softbox(dir, [0.55, 0.62, 0.56], 0.36, 0.42, 0.14, roughness);
-            col = add3(col, scale3([4.6, 4.15, 3.45], key));
+            let key = rect_softbox(dir, [0.58, 0.56, 0.59], 0.24, 0.38, 0.08, roughness);
+            col = add3(col, scale3([6.8, 5.9, 4.6], key));
 
-            let warm_card = rect_softbox(dir, [-0.74, 0.12, 0.66], 0.42, 0.38, 0.16, roughness);
-            col = add3(col, scale3([2.4, 2.05, 1.55], warm_card));
+            let warm_card = rect_softbox(dir, [-0.74, 0.10, 0.66], 0.28, 0.34, 0.10, roughness);
+            col = add3(col, scale3([2.2, 1.85, 1.35], warm_card));
 
-            let overhead = rect_softbox(dir, [0.0, 0.96, 0.24], 0.68, 0.48, 0.18, roughness);
-            col = add3(col, scale3([3.1, 2.95, 2.65], overhead));
+            let overhead = rect_softbox(dir, [0.0, 0.94, 0.32], 0.58, 0.32, 0.12, roughness);
+            col = add3(col, scale3([3.8, 3.4, 2.9], overhead));
 
-            let horizon_glow = horizon_band(y, 0.02, 0.20, 0.14, roughness);
-            col = add3(col, scale3([1.15, 0.98, 0.76], horizon_glow));
+            let horizon_glow = horizon_band(y, -0.08, 0.12, 0.08, roughness);
+            col = add3(col, scale3([1.4, 1.1, 0.78], horizon_glow));
 
             col
         }
         StudioEnvPreset::NeonGrid => {
-            // Midnight dome with electric cyan, violet, and magenta studio tubes
-            let base = mix3([0.02, 0.02, 0.05], [0.08, 0.05, 0.16], up_t);
+            // Midnight dome with blazing cyan, violet, and magenta light tubes across front hemisphere
+            let base = mix3([0.015, 0.012, 0.04], [0.07, 0.04, 0.16], up_t);
             let mut col = base;
 
-            let horizon_cyan = horizon_band(y, 0.0, 0.07, 0.025, roughness);
-            col = add3(col, scale3([0.6, 4.8, 6.2], horizon_cyan));
+            let horizon_cyan = horizon_band(y, -0.04, 0.06, 0.018, roughness);
+            col = add3(col, scale3([0.5, 6.8, 9.2], horizon_cyan));
 
-            let tube_cyan = rect_softbox(dir, [0.68, 0.45, 0.58], 0.14, 0.46, 0.04, roughness);
-            col = add3(col, scale3([0.9, 6.4, 7.6], tube_cyan));
+            let tube_cyan = rect_softbox(dir, [0.54, 0.38, 0.75], 0.11, 0.48, 0.025, roughness);
+            col = add3(col, scale3([0.8, 8.8, 10.6], tube_cyan));
 
-            let tube_violet = rect_softbox(dir, [-0.66, 0.38, 0.64], 0.18, 0.44, 0.05, roughness);
-            col = add3(col, scale3([4.8, 1.6, 7.8], tube_violet));
+            let tube_violet = rect_softbox(dir, [-0.56, 0.32, 0.76], 0.14, 0.46, 0.03, roughness);
+            col = add3(col, scale3([6.6, 1.8, 10.8], tube_violet));
 
-            let tube_magenta = rect_softbox(dir, [0.0, 0.88, -0.46], 0.56, 0.12, 0.04, roughness);
-            col = add3(col, scale3([7.2, 1.1, 4.4], tube_magenta));
+            let tube_magenta = rect_softbox(dir, [0.05, 0.86, 0.50], 0.52, 0.10, 0.03, roughness);
+            col = add3(col, scale3([9.8, 1.3, 6.2], tube_magenta));
 
-            let floor_bounce = horizon_band(y, -0.45, 0.16, 0.10, roughness);
-            col = add3(col, scale3([0.35, 0.55, 1.1], floor_bounce));
+            let floor_bounce = horizon_band(y, -0.45, 0.16, 0.08, roughness);
+            col = add3(col, scale3([0.4, 0.7, 1.6], floor_bounce));
 
             col
         }

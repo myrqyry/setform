@@ -3,6 +3,8 @@ name: Deploy Setform Web to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,8 +13,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -20,6 +22,79 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wasm_bindgen_ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          if [ -z "$VER" ]; then
+            echo "Failed to resolve wasm-bindgen version from Cargo.lock" >&2
+            exit 1
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Resolved wasm-bindgen $VER"
+
+      - name: Cache wasm-bindgen-cli
+        id: cache_wasm_bindgen
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-wasm-bindgen-cli-${{ steps.wasm_bindgen_ver.outputs.version }}
+
+      - name: Install wasm-bindgen-cli
+        if: steps.cache_wasm_bindgen.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ steps.wasm_bindgen_ver.outputs.version }}"
+          URL="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${VER}/wasm-bindgen-${VER}-x86_64-unknown-linux-musl.tar.gz"
+          mkdir -p "$HOME/.cargo/bin"
+          TMP_DIR=$(mktemp -d)
+          if curl -fsSL "$URL" | tar -xz -C "$TMP_DIR"; then
+            BIN=$(find "$TMP_DIR" -type f -name wasm-bindgen | head -n 1)
+            if [ -n "$BIN" ]; then
+              install -m 0755 "$BIN" "$HOME/.cargo/bin/wasm-bindgen"
+            fi
+          fi
+          rm -rf "$TMP_DIR"
+          if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen ${VER}" ]; then
+            echo "Prebuilt wasm-bindgen-cli ${VER} unavailable; building from crates.io..."
+            cargo install --locked wasm-bindgen-cli --version "$VER"
+          fi
+          wasm-bindgen --version
+
+      - name: Rebuild setform-wasm and verify binding parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMMITTED_API=$(grep '^export function ' web/src/wasm/setform_wasm.d.ts | sort)
+
+          cargo build --target wasm32-unknown-unknown --release --locked -p setform-wasm
+          wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/setform_wasm.wasm
+
+          GENERATED_API=$(grep '^export function ' web/src/wasm/setform_wasm.d.ts | sort)
+          if [ "$COMMITTED_API" != "$GENERATED_API" ]; then
+            echo "::error::Committed web/src/wasm/setform_wasm.d.ts exports are out of sync with crates/setform-wasm."
+            diff -u <(printf '%s\n' "$COMMITTED_API") <(printf '%s\n' "$GENERATED_API") || true
+            echo "Regenerate locally with: cargo build --target wasm32-unknown-unknown --release -p setform-wasm && wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/setform_wasm.wasm"
+            exit 1
+          fi
+          echo "Verified WASM binding parity ($(printf '%s\n' "$GENERATED_API" | wc -l) exported functions)"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -42,11 +117,13 @@ jobs:
         run: pnpm build
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

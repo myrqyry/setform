@@ -16,6 +16,18 @@ import {
 
 export type PresetCategory = 'Metallic' | 'Signature' | 'Editorial' | 'Gloss' | 'Matte' | 'Kinetic' | 'Glass' | 'Thermal' | 'Print';
 
+export const PRESET_CATEGORIES: readonly PresetCategory[] = [
+  'Metallic',
+  'Signature',
+  'Editorial',
+  'Gloss',
+  'Matte',
+  'Kinetic',
+  'Glass',
+  'Thermal',
+  'Print',
+];
+
 export interface ApplyLayerMask {
   material: boolean;
   lighting: boolean;
@@ -649,6 +661,22 @@ export const SHOWCASE_PRESETS: PresetManifest[] = [
 export function getPresetById(id: string | undefined): PresetManifest | undefined {
   if (!id) return undefined;
   return SHOWCASE_PRESETS.find((p) => p.id === id);
+}
+
+/**
+ * Compute the full baseline `SceneIr` for the active preset (or `DEFAULT_SCENE` if none),
+ * used by `SliderRow` (`E-13`) for modified-value indicators and double-click resets.
+ */
+export function getPresetBaselineScene(presetId: string | undefined): SceneIr {
+  const preset = getPresetById(presetId);
+  if (!preset) return DEFAULT_SCENE;
+  return applyPreset(DEFAULT_SCENE, preset, {
+    material: true,
+    lighting: true,
+    backdrop: true,
+    camera: true,
+    format: true,
+  });
 }
 
 /**

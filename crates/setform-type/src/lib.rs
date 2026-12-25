@@ -1347,13 +1347,12 @@ mod tests {
             assert!((nlen - 1.0).abs() < 0.05, "non-unit normal {:?}", v.normal);
             min_y = min_y.min(v.position[1]);
             max_y = max_y.max(v.position[1]);
-            match v.meta[0] as u32 {
-                0 => saw_front = true,
-                1 => saw_bevel = true,
-                2 => saw_side = true,
-                3 => saw_back = true,
-                other => panic!("unexpected region id {other}"),
-            }
+            let region = v.meta[0] as u32;
+            assert!(region <= 3, "unexpected region id {region}");
+            saw_front |= region == 0;
+            saw_bevel |= region == 1;
+            saw_side |= region == 2;
+            saw_back |= region == 3;
         }
         assert!(max_y - min_y > 1.2);
         assert!(saw_front && saw_bevel && saw_side && saw_back);

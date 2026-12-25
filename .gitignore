@@ -4,3 +4,7 @@ web/dist/
 pkg/
 *.log
 .DS_Store
+
+# meristem:local-ignore:start
+.meristem/local/
+# meristem:local-ignore:end

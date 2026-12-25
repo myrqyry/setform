@@ -1,25 +1,32 @@
 import initWasm, {
+  clear_font_bytes,
   create_viewport,
   default_scene_json,
+  dispose_viewport,
   eval_seed_sequence,
+  export_frame_rgba,
   load_font_bytes,
+  max_export_dimension,
   migrate_legacy_json,
   render_config_json,
   render_frame,
   resize_viewport,
   set_camera_lens_pan,
+  set_compositor_params,
   set_orbit_camera,
+  set_pbr_optics,
+  set_region_material,
   set_viewport_mesh,
   set_viewport_params,
   shape_text_metrics,
 } from './wasm/setform_wasm';
 import {
-  AspectRatio,
   BackdropPreset,
-  DEFAULT_SCENE,
+  MaterialSlotOverride,
   MigrationReport,
   SceneIr,
   migrateLegacyPayload,
+  normalizeSceneIr,
 } from './types';
 
 export interface SeedSequenceResult {
@@ -70,32 +77,6 @@ export async function initSetformWasm(): Promise<boolean> {
   return initPromise;
 }
 
-function mapBackdrop(raw: unknown): BackdropPreset {
-  switch (raw) {
-    case 'darkroom':
-    case 'darkroom-slate':
-      return 'darkroom-slate';
-    case 'studio-gray':
-    case 'studio-grid':
-      return 'studio-grid';
-    case 'matte-paper':
-    case 'warm-proof':
-      return 'warm-proof';
-    case 'checker':
-    case 'transparent':
-      return 'transparent';
-    default:
-      return 'void-black';
-  }
-}
-
-function mapAspect(raw: unknown): AspectRatio {
-  if (raw === '16:9' || raw === '9:16' || raw === '1:1' || raw === '4:5' || raw === '21:9') {
-    return raw;
-  }
-  return '16:9';
-}
-
 function hexToRgbNorm(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return [0.929, 0.922, 0.894];
@@ -116,72 +97,21 @@ function backdropToMode(backdrop: BackdropPreset): number {
       return 2;
     case 'studio-grid':
       return 3;
+    case 'chroma-green':
+      return 4;
+    case 'void-black':
+      return 5;
+    case 'darkroom-slate':
     default:
       return 1;
   }
-}
-
-function mapRustSceneToUi(rustScene: Record<string, unknown>): SceneIr {
-  const t = (rustScene.type as Record<string, unknown> | undefined) ?? {};
-  const ep = (rustScene.effectParams as Record<string, unknown> | undefined) ?? {};
-  const std = (ep.standard as Record<string, unknown> | undefined) ?? {};
-  const cyb = (ep.cyberFluid as Record<string, unknown> | undefined) ?? {};
-  const st = (rustScene.stage as Record<string, unknown> | undefined) ?? {};
-
-  return {
-    schemaVersion: typeof rustScene.schemaVersion === 'number' ? rustScene.schemaVersion : 1,
-    seed: typeof rustScene.seed === 'number' ? rustScene.seed >>> 0 : DEFAULT_SCENE.seed,
-    effect: rustScene.effect === 'cyber-fluid-3d' ? 'cyber-fluid-3d' : 'standard-3d',
-    type: {
-      text: typeof t.text === 'string' && t.text.length > 0 ? t.text : DEFAULT_SCENE.type.text,
-      fontSlug: typeof t.fontSlug === 'string' && t.fontSlug.length > 0 ? t.fontSlug : DEFAULT_SCENE.type.fontSlug,
-      fontSize: typeof t.size === 'number' ? Math.max(28, Math.min(140, Math.round(t.size * 96))) : DEFAULT_SCENE.type.fontSize,
-      lineHeight: typeof t.lineHeight === 'number' ? t.lineHeight : DEFAULT_SCENE.type.lineHeight,
-      tracking: typeof t.tracking === 'number' ? t.tracking : DEFAULT_SCENE.type.tracking,
-      alignment: DEFAULT_SCENE.type.alignment,
-    },
-    standard3d: {
-      extrusionDepth: typeof std.depth === 'number' ? Math.max(0, Math.min(28, Math.round(std.depth * 36))) : DEFAULT_SCENE.standard3d.extrusionDepth,
-      bevelSize: typeof std.bevelSize === 'number' ? std.bevelSize : DEFAULT_SCENE.standard3d.bevelSize,
-      bevelSegments: typeof std.bevelSegments === 'number' ? std.bevelSegments : DEFAULT_SCENE.standard3d.bevelSegments,
-      metalness: typeof std.metalness === 'number' ? std.metalness : DEFAULT_SCENE.standard3d.metalness,
-      roughness: typeof std.roughness === 'number' ? std.roughness : DEFAULT_SCENE.standard3d.roughness,
-      color: typeof std.color === 'string' ? std.color : DEFAULT_SCENE.standard3d.color,
-    },
-    cyberFluid3d: {
-      flowSpeed: typeof cyb.flowSpeed === 'number' ? cyb.flowSpeed : DEFAULT_SCENE.cyberFluid3d.flowSpeed,
-      turbulence: typeof cyb.distortion === 'number' ? cyb.distortion : DEFAULT_SCENE.cyberFluid3d.turbulence,
-      chromaticShift: typeof cyb.chromaticShift === 'number' ? cyb.chromaticShift : DEFAULT_SCENE.cyberFluid3d.chromaticShift,
-      viscosity: typeof cyb.viscosity === 'number' ? cyb.viscosity : DEFAULT_SCENE.cyberFluid3d.viscosity,
-      ior: DEFAULT_SCENE.cyberFluid3d.ior,
-      iridescence: typeof cyb.rimBoost === 'number' ? cyb.rimBoost : DEFAULT_SCENE.cyberFluid3d.iridescence,
-      fresnelExp: DEFAULT_SCENE.cyberFluid3d.fresnelExp,
-      iridescenceShift: DEFAULT_SCENE.cyberFluid3d.iridescenceShift,
-    },
-    rippleEcho: { ...DEFAULT_SCENE.rippleEcho },
-    liquidMelt: { ...DEFAULT_SCENE.liquidMelt },
-    stage: {
-      backdrop: mapBackdrop(st.backdrop),
-      aspectRatio: mapAspect(st.aspect),
-      showCropMarks: typeof st.showCropMarks === 'boolean' ? st.showCropMarks : DEFAULT_SCENE.stage.showCropMarks,
-      exposureEv: typeof st.exposureEv === 'number' ? st.exposureEv : DEFAULT_SCENE.stage.exposureEv,
-      rimColor: DEFAULT_SCENE.stage.rimColor,
-      rimIntensity: DEFAULT_SCENE.stage.rimIntensity,
-      keyAngleDeg: DEFAULT_SCENE.stage.keyAngleDeg,
-      fillRatio: DEFAULT_SCENE.stage.fillRatio,
-      tiltX: DEFAULT_SCENE.stage.tiltX,
-      tiltY: typeof st.softboxAngleDeg === 'number' ? Math.round((st.softboxAngleDeg - 38) * 0.6 + 12) : DEFAULT_SCENE.stage.tiltY,
-      durationSec: typeof rustScene.durationS === 'number' ? rustScene.durationS : DEFAULT_SCENE.stage.durationSec,
-      fps: typeof rustScene.fps === 'number' ? rustScene.fps : DEFAULT_SCENE.stage.fps,
-    },
-  };
 }
 
 export function getDefaultSceneFromWasm(): SceneIr | null {
   if (!wasmReady) return null;
   try {
     const parsed = JSON.parse(default_scene_json()) as Record<string, unknown>;
-    return mapRustSceneToUi(parsed);
+    return normalizeSceneIr(parsed);
   } catch {
     return null;
   }
@@ -190,25 +120,21 @@ export function getDefaultSceneFromWasm(): SceneIr | null {
 export function migrateJsonWithWasmFallback(rawText: string): MigrationReport & { viaWasm: boolean } {
   if (wasmReady) {
     try {
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-      if (parsed.schemaVersion === 1 && parsed.type && parsed.stage && !('effectParams' in parsed)) {
-        const local = migrateLegacyPayload(rawText);
-        return { ...local, viaWasm: false };
-      }
       const rawReport = JSON.parse(migrate_legacy_json(rawText)) as {
         error?: string;
         scene?: Record<string, unknown>;
         repairs?: string[];
+        warnings?: string[];
         sourceFormat?: string;
       };
       if (rawReport.error || !rawReport.scene) {
         throw new Error(rawReport.error ?? 'Invalid migration payload');
       }
       return {
-        scene: mapRustSceneToUi(rawReport.scene),
-        sourceFormat: rawReport.sourceFormat === 'setform' ? 'setform' : 'anitxt-legacy',
+        scene: normalizeSceneIr(rawReport.scene),
+        sourceFormat: rawReport.sourceFormat === 'setform.json' ? 'setform' : 'anitxt-legacy',
         repairedFields: rawReport.repairs ?? [],
-        warnings: [],
+        warnings: rawReport.warnings ?? [],
         viaWasm: true,
       };
     } catch {
@@ -309,14 +235,40 @@ export function loadRenderConfigSummary(): RenderConfigSummary {
   };
 }
 
+let viewportGen = 0;
+let viewportLifecycleChain: Promise<void> = Promise.resolve();
+
 export async function mountWgpuViewport(canvas: HTMLCanvasElement): Promise<string | null> {
-  const ready = await initSetformWasm();
-  if (!ready) return null;
-  try {
-    return await create_viewport(canvas);
-  } catch (err) {
-    console.warn('wgpu viewport initialization failed:', err);
-    return null;
+  const myGen = ++viewportGen;
+  let result: string | null = null;
+  const op = viewportLifecycleChain.then(async () => {
+    if (myGen !== viewportGen) return;
+    const ready = await initSetformWasm();
+    if (!ready || myGen !== viewportGen) return;
+    try {
+      const backend = await create_viewport(canvas);
+      if (myGen !== viewportGen) {
+        dispose_viewport();
+        return;
+      }
+      result = backend;
+    } catch (err) {
+      console.warn('wgpu viewport initialization failed:', err);
+    }
+  });
+  viewportLifecycleChain = op.catch(() => {});
+  await op;
+  return result;
+}
+
+export function disposeWgpuViewport(): void {
+  viewportGen += 1;
+  if (wasmReady) {
+    try {
+      dispose_viewport();
+    } catch {
+      // Ignore disposal errors during teardown
+    }
   }
 }
 
@@ -330,10 +282,36 @@ export function syncViewportMesh(scene: SceneIr): number {
       scene.type.tracking,
       Math.max(0.08, scene.standard3d.extrusionDepth / 36),
       scene.standard3d.bevelSize,
+      Math.max(1, Math.min(12, Math.round(scene.standard3d.bevelSegments))),
+      scene.standard3d.bevelProfile,
     );
   } catch {
     return 0;
   }
+}
+
+function syncSlotOverride(
+  region: number,
+  slot: MaterialSlotOverride | undefined,
+  baseColor: string,
+  baseMetalness: number,
+  baseRoughness: number,
+): void {
+  if (!slot) {
+    set_region_material(region, false, 0, 0, 0, baseMetalness, baseRoughness, 0);
+    return;
+  }
+  const [r, g, b] = hexToRgbNorm(slot.color ?? baseColor);
+  set_region_material(
+    region,
+    true,
+    r,
+    g,
+    b,
+    slot.metalness ?? baseMetalness,
+    slot.roughness ?? baseRoughness,
+    slot.emissive ?? 0,
+  );
 }
 
 export function syncViewportParams(scene: SceneIr): void {
@@ -363,6 +341,89 @@ export function syncViewportParams(scene: SceneIr): void {
     scene.stage.keyAngleDeg,
     scene.stage.fillRatio,
   );
+  syncSlotOverride(
+    0,
+    scene.standard3d.capOverride,
+    scene.standard3d.color,
+    scene.standard3d.metalness,
+    scene.standard3d.roughness,
+  );
+  syncSlotOverride(
+    1,
+    scene.standard3d.bevelOverride,
+    scene.standard3d.color,
+    scene.standard3d.metalness,
+    scene.standard3d.roughness,
+  );
+  syncSlotOverride(
+    2,
+    scene.standard3d.sideOverride,
+    scene.standard3d.color,
+    scene.standard3d.metalness,
+    scene.standard3d.roughness,
+  );
+  set_pbr_optics(
+    scene.standard3d.clearcoat,
+    scene.standard3d.clearcoatRoughness,
+    scene.standard3d.anisotropy,
+    scene.standard3d.sheen,
+    scene.standard3d.envIntensity,
+    scene.cyberFluid3d.ior,
+    scene.cyberFluid3d.iridescence,
+    0,
+    scene.stage.envPreset,
+  );
+  set_compositor_params(
+    scene.stage.bloomEnabled,
+    scene.stage.bloomThreshold,
+    scene.stage.bloomIntensity,
+    scene.stage.halation,
+    scene.stage.grainStrength,
+    scene.stage.vignette,
+    scene.stage.chromaticAberration,
+  );
+}
+
+export function getMaxExportDimension(): number {
+  if (!wasmReady) return 2048;
+  try {
+    return Math.max(512, max_export_dimension());
+  } catch {
+    return 2048;
+  }
+}
+
+export async function exportWgpuPngBlob(
+  width: number,
+  height: number,
+  timeS: number,
+  transparentBg: boolean,
+): Promise<Blob> {
+  if (!wasmReady) {
+    throw new Error('WASM viewport is not initialized');
+  }
+  const w = Math.max(1, Math.floor(width));
+  const h = Math.max(1, Math.floor(height));
+  const rgba = await export_frame_rgba(w, h, timeS, transparentBg);
+  if (rgba.length !== w * h * 4) {
+    throw new Error(`Unexpected export buffer size: got ${rgba.length}, expected ${w * h * 4}`);
+  }
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = w;
+  outCanvas.height = h;
+  const ctx = outCanvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Failed to acquire 2D canvas context for PNG encoding');
+  }
+  const clamped = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const imageData = new ImageData(new Uint8ClampedArray(clamped), w, h);
+  ctx.putImageData(imageData, 0, 0);
+  return await new Promise<Blob>((resolve, reject) => {
+    outCanvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('PNG encoding failed'));
+    }, 'image/png');
+  });
 }
 
 export function syncOrbitCamera(azimuth: number, elevation: number, distance: number): void {
@@ -389,12 +450,28 @@ export function drawViewportFrame(timeS: number): void {
   }
 }
 
-export function mountFontBytes(bytes: Uint8Array): boolean {
-  if (!wasmReady) return false;
+export type FontMountResult =
+  | { ok: true; glyphCount: number }
+  | { ok: false; error: string };
+
+export function mountFontBytes(bytes: Uint8Array): FontMountResult {
+  if (!wasmReady) {
+    return { ok: false, error: 'WASM runtime is not ready' };
+  }
   try {
-    load_font_bytes(bytes);
-    return true;
+    const glyphCount = load_font_bytes(bytes);
+    return { ok: true, glyphCount };
+  } catch (err) {
+    const error = typeof err === 'string' ? err : err instanceof Error ? err.message : 'Invalid font file';
+    return { ok: false, error };
+  }
+}
+
+export function clearMountedFont(): void {
+  if (!wasmReady) return;
+  try {
+    clear_font_bytes();
   } catch {
-    return false;
+    // Ignore
   }
 }

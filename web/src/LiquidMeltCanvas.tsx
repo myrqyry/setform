@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { MutableRefObject, useEffect, useRef } from 'react';
 import { BackdropPreset, LiquidMeltParams } from './types';
+import type { CanvasPngExporter } from './RippleEchoCanvas';
 
 const SIM_W = 512;
 const SIM_H = 256;
@@ -80,7 +81,7 @@ void main() {
 }
 `;
 
-// 3D-projected plane composite with thermal ramp, glow, grain & intro settle
+// 3D-projected plane composite with thermal ramp, glow, grain, intro settle & true transparent alpha export
 const COMP_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -98,9 +99,10 @@ uniform float uGrain;
 uniform vec3 uBaseColor;
 uniform vec3 uMidColor;
 uniform vec3 uHotColor;
-uniform vec3 uRot;     // x = rotX, y = rotY, z = rotZ
+uniform vec3 uRot;        // x = rotX, y = rotY, z = rotZ
 uniform float uFovDeg;
-uniform int uBackdrop; // 0=checker, 1=matte dark, 2=paper white, 3=chroma green
+uniform int uBackdrop;    // 0=checker, 1=slate, 2=warm, 3=grid, 4=chroma, 5=void
+uniform int uTransparent; // 1 = emit true alpha = 0 outside fluid/glow for PNG export
 
 float hash21(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -132,14 +134,21 @@ vec3 thermalRamp(float t) {
 
 vec3 backgroundColor(vec2 fragCoord) {
   if (uBackdrop == 2) return vec3(0.949, 0.941, 0.918); // #F2F0EA
-  if (uBackdrop == 3) return vec3(0.0, 0.694, 0.251);   // #00B140
+  if (uBackdrop == 4) return vec3(0.0, 0.694, 0.251);   // #00B140
+  if (uBackdrop == 3) {
+    float gx = fract(fragCoord.x / 40.0);
+    float gy = fract(fragCoord.y / 40.0);
+    float line = (gx < 0.025 || gy < 0.025) ? 1.0 : 0.0;
+    return mix(vec3(0.055, 0.055, 0.070), vec3(0.145, 0.145, 0.165), line * 0.65);
+  }
+  if (uBackdrop == 5) return vec3(0.043, 0.043, 0.051); // #0B0B0D
   if (uBackdrop == 0) {
     float cx = floor(fragCoord.x / 16.0);
     float cy = floor(fragCoord.y / 16.0);
     float even = mod(cx + cy, 2.0);
     return mix(vec3(0.10, 0.10, 0.12), vec3(0.16, 0.16, 0.19), even);
   }
-  return vec3(0.043, 0.043, 0.052);
+  return vec3(0.071, 0.071, 0.086); // Darkroom slate
 }
 
 void main() {
@@ -159,20 +168,20 @@ void main() {
   vec3 rdL = Rinv * rd;
 
   if (abs(rdL.z) < 1e-4) {
-    fragColor = vec4(bg, 1.0);
+    fragColor = uTransparent == 1 ? vec4(0.0) : vec4(bg, 1.0);
     return;
   }
 
   float hitT = -roL.z / rdL.z;
   if (hitT <= 0.0) {
-    fragColor = vec4(bg, 1.0);
+    fragColor = uTransparent == 1 ? vec4(0.0) : vec4(bg, 1.0);
     return;
   }
 
   vec3 hit = roL + rdL * hitT;
   vec2 puv = vec2(hit.x * 0.52 + 0.5, hit.y * 0.96 + 0.5);
   if (puv.x < 0.0 || puv.x > 1.0 || puv.y < 0.0 || puv.y > 1.0) {
-    fragColor = vec4(bg, 1.0);
+    fragColor = uTransparent == 1 ? vec4(0.0) : vec4(bg, 1.0);
     return;
   }
 
@@ -194,13 +203,24 @@ void main() {
   vec3 thermal = thermalRamp(heatIdx);
 
   // Core crisp highlight + soft bloom glow halo
+  float introFade = smoothstep(0.0, 0.4, uIntro);
   float glow = smoothstep(0.02, 0.45, sim.r) * (1.0 - mask) * (uGlow * 1.55);
-  vec3 col = mix(bg, bg + thermal * (uGlow * 1.35), glow);
   vec3 ink = mix(thermal, vec3(0.98, 0.96, 0.92), mask * 0.38);
-  col = mix(col, ink, fatCap * smoothstep(0.0, 0.4, uIntro));
-
-  // Subtle film grain for darkroom texture
   float grain = (hash21(gl_FragCoord.xy + fract(uTime) * 31.7) - 0.5) * (uGrain * 0.45);
+
+  if (uTransparent == 1) {
+    float alpha = clamp(max(fatCap * introFade, glow * 0.85), 0.0, 1.0);
+    if (alpha <= 0.002) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    vec3 fg = mix(thermal * (1.0 + uGlow * 0.35), ink, clamp(fatCap, 0.0, 1.0));
+    fragColor = vec4(clamp(fg + grain * alpha, 0.0, 1.0), alpha);
+    return;
+  }
+
+  vec3 col = mix(bg, bg + thermal * (uGlow * 1.35), glow);
+  col = mix(col, ink, fatCap * introFade);
   fragColor = vec4(clamp(col + grain, 0.0, 1.0), 1.0);
 }
 `;
@@ -272,12 +292,16 @@ function backdropToInt(backdrop: BackdropPreset): number {
   switch (backdrop) {
     case 'transparent':
       return 0;
+    case 'darkroom-slate':
+      return 1;
     case 'warm-proof':
       return 2;
     case 'studio-grid':
       return 3;
-    default:
-      return 1;
+    case 'chroma-green':
+      return 4;
+    case 'void-black':
+      return 5;
   }
 }
 
@@ -287,12 +311,14 @@ export function LiquidMeltCanvas({
   backdrop,
   fontScale,
   resetSignal,
+  exportRef,
 }: {
   text: string;
   params: LiquidMeltParams;
   backdrop: BackdropPreset;
   fontScale: number;
   resetSignal: number;
+  exportRef?: MutableRefObject<CanvasPngExporter | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paramsRef = useRef(params);
@@ -318,7 +344,12 @@ export function LiquidMeltCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const gl = canvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', {
+      alpha: true,
+      premultipliedAlpha: false,
+      antialias: true,
+      preserveDrawingBuffer: false,
+    });
     if (!gl) return;
 
     const floatExt = gl.getExtension('EXT_color_buffer_float');
@@ -419,9 +450,80 @@ export function LiquidMeltCanvas({
     const compRotLoc = gl.getUniformLocation(compProg, 'uRot');
     const compFovLoc = gl.getUniformLocation(compProg, 'uFovDeg');
     const compBgLoc = gl.getUniformLocation(compProg, 'uBackdrop');
+    const compTransLoc = gl.getUniformLocation(compProg, 'uTransparent');
 
     let ping = true;
     let rafId = 0;
+
+    const drawComposite = (cw: number, ch: number, elapsed: number, intro: number, transparent: boolean) => {
+      const p = paramsRef.current;
+      const simOut = ping ? texA : texB;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, cw, ch);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      gl.useProgram(compProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(compPosLoc);
+      gl.vertexAttribPointer(compPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, simOut);
+      gl.uniform1i(compSimLoc, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, maskTex);
+      gl.uniform1i(compMaskLoc, 1);
+
+      const [br, bg_, bb] = hexToRgb3(p.baseColor, [0.05, 0.09, 0.28]);
+      const [mr, mg, mb] = hexToRgb3(p.midColor, [0.05, 0.72, 0.92]);
+      const [hr, hg, hb] = hexToRgb3(p.hotColor, [0.96, 0.20, 0.14]);
+
+      gl.uniform2f(compResLoc, cw, ch);
+      gl.uniform1f(compTimeLoc, elapsed);
+      gl.uniform1f(compIntroLoc, intro);
+      gl.uniform1f(compDissolveLoc, p.dissolve);
+      gl.uniform1f(compGlowLoc, p.glow);
+      gl.uniform1f(compFatnessLoc, p.fatness);
+      gl.uniform1f(compGrainLoc, p.filmGrain);
+      gl.uniform3f(compBaseColorLoc, br, bg_, bb);
+      gl.uniform3f(compMidColorLoc, mr, mg, mb);
+      gl.uniform3f(compHotColorLoc, hr, hg, hb);
+      gl.uniform3f(compRotLoc, p.rotX, p.rotY, p.rotZ);
+      gl.uniform1f(compFovLoc, p.fov);
+      gl.uniform1i(compBgLoc, backdropToInt(backdropRef.current));
+      gl.uniform1i(compTransLoc, transparent ? 1 : 0);
+
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+
+    if (exportRef) {
+      exportRef.current = async (width: number, height: number, transparent: boolean) => {
+        const w = Math.max(1, Math.floor(width));
+        const h = Math.max(1, Math.floor(height));
+        const prevW = canvas.width;
+        const prevH = canvas.height;
+        const elapsed = (performance.now() - introStart) / 1000;
+        const intro = Math.min(1, elapsed / 1.15);
+
+        canvas.width = w;
+        canvas.height = h;
+        drawComposite(w, h, elapsed, intro, transparent);
+        gl.finish();
+
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((b) => {
+            if (b) resolve(b);
+            else reject(new Error('LiquidMelt PNG encoding failed'));
+          }, 'image/png');
+        });
+
+        canvas.width = prevW;
+        canvas.height = prevH;
+        drawComposite(prevW, prevH, elapsed, intro, false);
+        return blob;
+      };
+    }
 
     const tick = (now: number) => {
       const elapsed = (now - introStart) / 1000;
@@ -466,41 +568,7 @@ export function LiquidMeltCanvas({
         ping = !ping;
       }
 
-      // Composite pass to screen
-      const simOut = ping ? texA : texB;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, cw, ch);
-      gl.useProgram(compProg);
-      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-      gl.enableVertexAttribArray(compPosLoc);
-      gl.vertexAttribPointer(compPosLoc, 2, gl.FLOAT, false, 0, 0);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, simOut);
-      gl.uniform1i(compSimLoc, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, maskTex);
-      gl.uniform1i(compMaskLoc, 1);
-
-      const [br, bg_, bb] = hexToRgb3(p.baseColor, [0.05, 0.09, 0.28]);
-      const [mr, mg, mb] = hexToRgb3(p.midColor, [0.05, 0.72, 0.92]);
-      const [hr, hg, hb] = hexToRgb3(p.hotColor, [0.96, 0.20, 0.14]);
-
-      gl.uniform2f(compResLoc, cw, ch);
-      gl.uniform1f(compTimeLoc, elapsed);
-      gl.uniform1f(compIntroLoc, intro);
-      gl.uniform1f(compDissolveLoc, p.dissolve);
-      gl.uniform1f(compGlowLoc, p.glow);
-      gl.uniform1f(compFatnessLoc, p.fatness);
-      gl.uniform1f(compGrainLoc, p.filmGrain);
-      gl.uniform3f(compBaseColorLoc, br, bg_, bb);
-      gl.uniform3f(compMidColorLoc, mr, mg, mb);
-      gl.uniform3f(compHotColorLoc, hr, hg, hb);
-      gl.uniform3f(compRotLoc, p.rotX, p.rotY, p.rotZ);
-      gl.uniform1f(compFovLoc, p.fov);
-      gl.uniform1i(compBgLoc, backdropToInt(backdropRef.current));
-
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawComposite(cw, ch, elapsed, intro, false);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -510,6 +578,7 @@ export function LiquidMeltCanvas({
       cancelAnimationFrame(rafId);
       resetFnRef.current = null;
       uploadMaskFnRef.current = null;
+      if (exportRef) exportRef.current = null;
       gl.deleteTexture(maskTex);
       gl.deleteTexture(texA);
       gl.deleteTexture(texB);
@@ -519,7 +588,7 @@ export function LiquidMeltCanvas({
       gl.deleteProgram(simProg);
       gl.deleteProgram(compProg);
     };
-  }, []);
+  }, [exportRef]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />;
 }

@@ -1,21 +1,29 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const clear_font_bytes: () => void;
 export const create_viewport: (a: any) => any;
 export const default_scene_json: (a: number) => void;
+export const dispose_viewport: () => void;
 export const eval_seed_sequence: (a: number, b: bigint, c: number) => void;
+export const export_frame_rgba: (a: number, b: number, c: number, d: number) => any;
 export const load_font_bytes: (a: number, b: number, c: number) => void;
+export const max_export_dimension: () => number;
 export const migrate_legacy_json: (a: number, b: number, c: number) => void;
 export const render_config_json: (a: number) => void;
 export const render_frame: (a: number, b: number) => void;
 export const resize_viewport: (a: number, b: number) => void;
 export const set_camera_lens_pan: (a: number, b: number, c: number) => void;
+export const set_compositor_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const set_orbit_camera: (a: number, b: number, c: number) => void;
-export const set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const set_pbr_optics: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+export const set_region_material: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
 export const set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => void;
 export const shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-export const __wasm_bindgen_func_elem_10348: (a: number, b: number, c: number, d: any) => void;
-export const __wasm_bindgen_func_elem_10350: (a: number, b: number, c: any, d: any) => void;
+export const __wasm_bindgen_func_elem_10770: (a: number, b: number, c: number, d: any) => void;
+export const __wasm_bindgen_func_elem_10772: (a: number, b: number, c: any, d: any) => void;
+export const __wasm_bindgen_func_elem_2420: (a: number, b: number, c: any) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
 export const __wbindgen_export3: (a: number, b: number, c: number) => void;

@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+pub mod env;
 pub mod viewport;
-pub use viewport::{GpuVertex, OrbitCamera, ViewportParams, WgpuViewport};
+pub use env::{bake_studio_env, BakedStudioEnv, StudioEnvPreset};
+pub use viewport::{GpuVertex, OrbitCamera, RegionMaterialParams, ViewportParams, WgpuViewport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]

@@ -1,8 +1,23 @@
+export const SCHEMA_VERSION = 2;
+export const DEFAULT_SEED = 0x5e7f0f1a;
+
 export type EffectKind = 'standard-3d' | 'cyber-fluid-3d' | 'ripple-echo' | 'liquid-melt';
 
-export type BackdropPreset = 'void-black' | 'darkroom-slate' | 'warm-proof' | 'studio-grid' | 'transparent';
+export type BackdropPreset =
+  | 'void-black'
+  | 'darkroom-slate'
+  | 'warm-proof'
+  | 'studio-grid'
+  | 'chroma-green'
+  | 'transparent';
 
 export type AspectRatio = '16:9' | '4:5' | '1:1' | '9:16' | '21:9';
+
+export type TextAlignment = 'left' | 'center' | 'right';
+
+export type BevelProfile = 'sharp' | 'chamfer' | 'round' | 'stepped' | 'cove' | 'pillow';
+
+export type EnvPreset = 'darkroom-stripboxes' | 'chrome-cyclorama' | 'warm-editorial' | 'neon-grid';
 
 export type RipplePaletteKey = 'retro' | 'sunset' | 'mono' | 'acid' | 'candy' | 'ocean' | 'neon' | 'earth';
 
@@ -16,6 +31,22 @@ export const RIPPLE_PALETTES: Record<RipplePaletteKey, readonly [string, string,
   neon: ['#ff2e88', '#00e5ff', '#ffe600', '#7a3cff'],
   earth: ['#a9744f', '#7c9473', '#d9a441', '#5b4636'],
 };
+
+export interface MaterialSlotOverride {
+  color?: string;
+  metalness?: number;
+  roughness?: number;
+  emissive?: number;
+}
+
+export interface CameraConfig {
+  azimuth: number;
+  elevation: number;
+  distance: number;
+  fovDeg: number;
+  targetX: number;
+  targetY: number;
+}
 
 export interface RippleEchoParams {
   palette: RipplePaletteKey;
@@ -55,16 +86,25 @@ export interface TypeConfig {
   fontSize: number;
   lineHeight: number;
   tracking: number;
-  alignment: 'left' | 'center' | 'right';
+  alignment: TextAlignment;
 }
 
 export interface Standard3dParams {
   extrusionDepth: number;
   bevelSize: number;
   bevelSegments: number;
+  bevelProfile: BevelProfile;
   metalness: number;
   roughness: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  anisotropy: number;
+  sheen: number;
+  envIntensity: number;
   color: string;
+  capOverride?: MaterialSlotOverride;
+  bevelOverride?: MaterialSlotOverride;
+  sideOverride?: MaterialSlotOverride;
 }
 
 export interface CyberFluid3dParams {
@@ -76,6 +116,9 @@ export interface CyberFluid3dParams {
   iridescence: number;
   fresnelExp: number;
   iridescenceShift: number;
+  rimBoost: number;
+  bloomStrength: number;
+  accentColor: string;
 }
 
 export interface StageConfig {
@@ -87,16 +130,26 @@ export interface StageConfig {
   rimIntensity: number;
   keyAngleDeg: number;
   fillRatio: number;
+  envPreset: EnvPreset;
+  bloomEnabled: boolean;
+  bloomThreshold: number;
+  bloomIntensity: number;
+  halation: number;
+  grainStrength: number;
+  vignette: number;
+  chromaticAberration: number;
   tiltX: number;
   tiltY: number;
   durationSec: number;
   fps: number;
+  camera: CameraConfig;
 }
 
 export interface SceneIr {
   schemaVersion: number;
   seed: number;
   effect: EffectKind;
+  presetId?: string;
   type: TypeConfig;
   standard3d: Standard3dParams;
   cyberFluid3d: CyberFluid3dParams;
@@ -161,10 +214,20 @@ export const EFFECT_ENTRIES: EffectEntry[] = [
   },
 ];
 
+export const DEFAULT_CAMERA: CameraConfig = {
+  azimuth: 0.24,
+  elevation: 0.14,
+  distance: 4.8,
+  fovDeg: 40,
+  targetX: 0,
+  targetY: 0,
+};
+
 export const DEFAULT_SCENE: SceneIr = {
-  schemaVersion: 1,
-  seed: 0x5e7f0f1a,
+  schemaVersion: SCHEMA_VERSION,
+  seed: DEFAULT_SEED,
   effect: 'standard-3d',
+  presetId: 'obsidian-safelight',
   type: {
     text: 'SET\nFORM',
     fontSlug: 'ibm-plex-sans',
@@ -177,8 +240,14 @@ export const DEFAULT_SCENE: SceneIr = {
     extrusionDepth: 16,
     bevelSize: 0.05,
     bevelSegments: 5,
+    bevelProfile: 'chamfer',
     metalness: 0.88,
     roughness: 0.24,
+    clearcoat: 0.0,
+    clearcoatRoughness: 0.08,
+    anisotropy: 0.0,
+    sheen: 0.15,
+    envIntensity: 1.25,
     color: '#EDEBE4',
   },
   cyberFluid3d: {
@@ -190,6 +259,9 @@ export const DEFAULT_SCENE: SceneIr = {
     iridescence: 0.8,
     fresnelExp: 2.8,
     iridescenceShift: 3.8,
+    rimBoost: 0.74,
+    bloomStrength: 0.28,
+    accentColor: '#E85D2A',
   },
   rippleEcho: {
     palette: 'neon',
@@ -212,7 +284,7 @@ export const DEFAULT_SCENE: SceneIr = {
     dissolve: 0.23,
     glow: 0.35,
     fatness: 0.42,
-    filmGrain: 0.10,
+    filmGrain: 0.1,
     baseColor: '#0D1747',
     midColor: '#0DB8EB',
     hotColor: '#F53324',
@@ -230,10 +302,19 @@ export const DEFAULT_SCENE: SceneIr = {
     rimIntensity: 1.85,
     keyAngleDeg: 36,
     fillRatio: 0.45,
+    envPreset: 'darkroom-stripboxes',
+    bloomEnabled: true,
+    bloomThreshold: 1.05,
+    bloomIntensity: 0.24,
+    halation: 0.14,
+    grainStrength: 0.04,
+    vignette: 0.22,
+    chromaticAberration: 0.0,
     tiltX: -8,
     tiltY: 12,
     durationSec: 4,
     fps: 60,
+    camera: { ...DEFAULT_CAMERA },
   },
 };
 
@@ -241,26 +322,113 @@ export function formatSeedHex(seed: number): string {
   return `0x${(seed >>> 0).toString(16).padStart(8, '0').toUpperCase()}`;
 }
 
+function normalizeBackdrop(raw: unknown): BackdropPreset {
+  switch (raw) {
+    case 'void-black':
+    case 'void':
+      return 'void-black';
+    case 'darkroom':
+    case 'darkroom-slate':
+    case 'slate':
+      return 'darkroom-slate';
+    case 'matte-paper':
+    case 'warm-proof':
+    case 'warm':
+      return 'warm-proof';
+    case 'studio-gray':
+    case 'studio-grid':
+    case 'grid':
+      return 'studio-grid';
+    case 'chroma-green':
+    case 'chroma':
+      return 'chroma-green';
+    case 'checker':
+    case 'transparent':
+    case 'alpha':
+      return 'transparent';
+    default:
+      return DEFAULT_SCENE.stage.backdrop;
+  }
+}
+
+export function normalizeSceneIr(raw: Record<string, unknown>): SceneIr {
+  const t = (raw.type as Partial<TypeConfig> | undefined) ?? {};
+  const std = (raw.standard3d as Partial<Standard3dParams> | undefined) ?? {};
+  const cyb = (raw.cyberFluid3d as Partial<CyberFluid3dParams> | undefined) ?? {};
+  const rip = (raw.rippleEcho as Partial<RippleEchoParams> | undefined) ?? {};
+  const melt = (raw.liquidMelt as Partial<LiquidMeltParams> | undefined) ?? {};
+  const st = (raw.stage as Partial<StageConfig> | undefined) ?? {};
+  const cam = (st.camera as Partial<CameraConfig> | undefined) ?? {};
+
+  const effect: EffectKind =
+    raw.effect === 'cyber-fluid-3d' ||
+    raw.effect === 'ripple-echo' ||
+    raw.effect === 'liquid-melt' ||
+    raw.effect === 'standard-3d'
+      ? raw.effect
+      : DEFAULT_SCENE.effect;
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    seed: typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? raw.seed >>> 0 : DEFAULT_SCENE.seed,
+    effect,
+    presetId: typeof raw.presetId === 'string' && raw.presetId.length > 0 ? raw.presetId : undefined,
+    type: {
+      ...DEFAULT_SCENE.type,
+      ...t,
+      text: typeof t.text === 'string' && t.text.trim().length > 0 ? t.text : DEFAULT_SCENE.type.text,
+    },
+    standard3d: {
+      ...DEFAULT_SCENE.standard3d,
+      ...std,
+    },
+    cyberFluid3d: {
+      ...DEFAULT_SCENE.cyberFluid3d,
+      ...cyb,
+    },
+    rippleEcho: {
+      ...DEFAULT_SCENE.rippleEcho,
+      ...rip,
+      colors:
+        Array.isArray(rip.colors) && rip.colors.length === 4
+          ? ([rip.colors[0], rip.colors[1], rip.colors[2], rip.colors[3]] as [string, string, string, string])
+          : ([...DEFAULT_SCENE.rippleEcho.colors] as [string, string, string, string]),
+    },
+    liquidMelt: {
+      ...DEFAULT_SCENE.liquidMelt,
+      ...melt,
+    },
+    stage: {
+      ...DEFAULT_SCENE.stage,
+      ...st,
+      backdrop: st.backdrop ? normalizeBackdrop(st.backdrop) : DEFAULT_SCENE.stage.backdrop,
+      camera: {
+        ...DEFAULT_CAMERA,
+        ...cam,
+      },
+    },
+  };
+}
+
 export function migrateLegacyPayload(rawText: string): MigrationReport {
   const parsed: Record<string, unknown> = JSON.parse(rawText);
   const repairedFields: string[] = [];
   const warnings: string[] = [];
 
-  if (parsed.schemaVersion === 1 && parsed.type && parsed.stage) {
-    const merged: SceneIr = {
-      ...DEFAULT_SCENE,
-      ...(parsed as Partial<SceneIr>),
-      type: { ...DEFAULT_SCENE.type, ...((parsed.type as Partial<TypeConfig>) ?? {}) },
-      standard3d: { ...DEFAULT_SCENE.standard3d, ...((parsed.standard3d as Partial<Standard3dParams>) ?? {}) },
-      cyberFluid3d: { ...DEFAULT_SCENE.cyberFluid3d, ...((parsed.cyberFluid3d as Partial<CyberFluid3dParams>) ?? {}) },
-      rippleEcho: { ...DEFAULT_SCENE.rippleEcho, ...((parsed.rippleEcho as Partial<RippleEchoParams>) ?? {}) },
-      liquidMelt: { ...DEFAULT_SCENE.liquidMelt, ...((parsed.liquidMelt as Partial<LiquidMeltParams>) ?? {}) },
-      stage: { ...DEFAULT_SCENE.stage, ...((parsed.stage as Partial<StageConfig>) ?? {}) },
+  if ((parsed.schemaVersion === 1 || parsed.schemaVersion === 2) && parsed.type && parsed.stage) {
+    if (parsed.schemaVersion === 1) {
+      repairedFields.push('schemaVersion (1 -> 2)');
+    }
+    return {
+      scene: normalizeSceneIr(parsed),
+      sourceFormat: 'setform',
+      repairedFields,
+      warnings,
     };
-    return { scene: merged, sourceFormat: 'setform', repairedFields, warnings };
   }
 
   const next: SceneIr = structuredClone(DEFAULT_SCENE);
+  next.presetId = undefined;
 
   if (typeof parsed.text === 'string' && parsed.text.length > 0) {
     next.type.text = parsed.text;
@@ -268,7 +436,8 @@ export function migrateLegacyPayload(rawText: string): MigrationReport {
     repairedFields.push('type.text');
   }
 
-  const rawFont = typeof parsed.font === 'string' ? parsed.font : typeof parsed.fontSlug === 'string' ? parsed.fontSlug : '';
+  const rawFont =
+    typeof parsed.font === 'string' ? parsed.font : typeof parsed.fontSlug === 'string' ? parsed.fontSlug : '';
   if (rawFont === 'droid' || rawFont === 'droid_sans') {
     next.type.fontSlug = 'droid-sans';
     repairedFields.push(`type.fontSlug (${rawFont} -> droid-sans)`);
@@ -279,11 +448,13 @@ export function migrateLegacyPayload(rawText: string): MigrationReport {
   }
 
   const rawEffect = String(parsed.effect ?? parsed.preset ?? '');
-  if (rawEffect === 'cyber-fluid-3d' || rawEffect === 'liquid-metal-chrome') {
+  if (rawEffect === 'liquid-metal-chrome' || rawEffect === 'chrome') {
+    next.effect = 'standard-3d';
+    next.standard3d.metalness = 1.0;
+    next.standard3d.roughness = 0.08;
+    warnings.push('Mapped legacy preset "liquid-metal-chrome" to standard-3d with chrome defaults');
+  } else if (rawEffect === 'cyber-fluid-3d') {
     next.effect = 'cyber-fluid-3d';
-    if (rawEffect === 'liquid-metal-chrome') {
-      warnings.push('Mapped legacy preset "liquid-metal-chrome" to cyber-fluid-3d');
-    }
   } else if (rawEffect === 'liquid-melt') {
     next.effect = 'liquid-melt';
   } else if (rawEffect === 'ripple-echo') {
@@ -300,9 +471,13 @@ export function migrateLegacyPayload(rawText: string): MigrationReport {
   const ep = (parsed.effectParams as Record<string, unknown> | undefined) ?? {};
   if (typeof ep.flowSpeed === 'number') next.cyberFluid3d.flowSpeed = ep.flowSpeed;
   if (typeof ep.turbulence === 'number') next.cyberFluid3d.turbulence = ep.turbulence;
+  if (typeof ep.distortion === 'number') next.cyberFluid3d.turbulence = ep.distortion;
   if (typeof ep.chromaticShift === 'number') next.cyberFluid3d.chromaticShift = ep.chromaticShift;
   if (typeof ep.viscosity === 'number') next.cyberFluid3d.viscosity = ep.viscosity;
   if (typeof ep.extrusionDepth === 'number') next.standard3d.extrusionDepth = ep.extrusionDepth;
+  else if (typeof ep.depth === 'number') {
+    next.standard3d.extrusionDepth = ep.depth <= 2.5 ? ep.depth * 36 : ep.depth;
+  }
   if (typeof ep.bevelSize === 'number') next.standard3d.bevelSize = ep.bevelSize;
   if (typeof ep.metalness === 'number') next.standard3d.metalness = ep.metalness;
   if (typeof ep.roughness === 'number') next.standard3d.roughness = ep.roughness;

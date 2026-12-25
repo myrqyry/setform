@@ -289,7 +289,8 @@ export default function App() {
       );
       setExportMenuOpen(false);
     } catch (err) {
-      setNotice(`PNG export failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      const msg = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
+      setNotice(`PNG export failed: ${msg}`);
     } finally {
       setExportingPng(false);
     }

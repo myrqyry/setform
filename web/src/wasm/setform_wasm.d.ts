@@ -7,7 +7,7 @@
 export function clear_font_bytes(): void;
 
 /**
- * Initialize the live `wgpu` viewport (WebGPU primary, WebGL2 fallback) on an `HTMLCanvasElement`.
+ * Initialize the live `wgpu` viewport (WebGPU primary, true WebGL2 fallback) on an `HTMLCanvasElement`.
  */
 export function create_viewport(canvas: HTMLCanvasElement): Promise<string>;
 
@@ -126,9 +126,9 @@ export interface InitOutput {
     readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => void;
     readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => void;
     readonly shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_10775: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_10777: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2425: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_10777: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_10779: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2427: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

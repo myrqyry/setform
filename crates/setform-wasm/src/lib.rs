@@ -99,7 +99,7 @@ pub fn dispose_viewport() {
     });
 }
 
-/// Initialize the live `wgpu` viewport (WebGPU primary, WebGL2 fallback) on an `HTMLCanvasElement`.
+/// Initialize the live `wgpu` viewport (WebGPU primary, true WebGL2 fallback) on an `HTMLCanvasElement`.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub async fn create_viewport(canvas: HtmlCanvasElement) -> Result<String, JsValue> {
@@ -114,11 +114,37 @@ pub async fn create_viewport(canvas: HtmlCanvasElement) -> Result<String, JsValu
     });
     let width = canvas.width().max(1);
     let height = canvas.height().max(1);
-    let instance = setform_render::wgpu_backends(RenderBackendPreference::Auto);
-    let inst = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: instance,
+
+    // Probe WebGPU adapter *before* binding a canvas context.
+    // On Linux Chrome/Firefox/Safari where `navigator.gpu` may exist without a usable adapter,
+    // binding `canvas.getContext("webgpu")` first would lock the canvas and block WebGL2 fallback.
+    let mut use_webgpu = false;
+    let webgpu_inst = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
         ..Default::default()
     });
+    if let Some(probe_adapter) = webgpu_inst
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        })
+        .await
+    {
+        // Only lock the canvas to WebGPU when a real GPU adapter (or non-fallback) is available;
+        // if WebGPU only exposes a CPU software adapter, prefer WebGL2.
+        use_webgpu = probe_adapter.get_info().device_type != wgpu::DeviceType::Cpu;
+    }
+
+    let inst = if use_webgpu {
+        webgpu_inst
+    } else {
+        wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::GL,
+            ..Default::default()
+        })
+    };
+
     let surface = inst
         .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
         .map_err(|e| JsValue::from_str(&format!("Surface creation failed: {e}")))?;

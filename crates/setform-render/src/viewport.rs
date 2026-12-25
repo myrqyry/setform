@@ -591,13 +591,22 @@ impl WgpuViewport {
             (wgpu::TextureFormat::Rgba8Unorm, 0.25f32, 4.0f32, false)
         };
 
+        let mut required_limits = wgpu::Limits::downlevel_webgl2_defaults()
+            .using_resolution(adapter_limits.clone())
+            .using_alignment(adapter_limits.clone());
+        required_limits.max_color_attachments = required_limits
+            .max_color_attachments
+            .min(adapter_limits.max_color_attachments);
+        required_limits.max_color_attachment_bytes_per_sample = required_limits
+            .max_color_attachment_bytes_per_sample
+            .min(adapter_limits.max_color_attachment_bytes_per_sample);
+
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("setform_device"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                        .using_resolution(adapter_limits),
+                    required_limits,
                     memory_hints: wgpu::MemoryHints::default(),
                 },
                 None,
@@ -1361,10 +1370,16 @@ impl WgpuViewport {
             }
         });
 
-        #[cfg(not(target_arch = "wasm32"))]
-        self.device.poll(wgpu::Maintain::Wait);
-        #[cfg(target_arch = "wasm32")]
-        self.device.poll(wgpu::Maintain::Poll);
+        // On WebGL2 (`Gl`), `wgpu-core` resolves `map_async` synchronously during `Maintain::Wait`;
+        // on `BrowserWebGpu`, `map_async` resolves via JS Promise and `Maintain::Poll` avoids blocking.
+        if self.backend_name == "Gl" {
+            self.device.poll(wgpu::Maintain::Wait);
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.device.poll(wgpu::Maintain::Wait);
+            #[cfg(target_arch = "wasm32")]
+            self.device.poll(wgpu::Maintain::Poll);
+        }
 
         MapFuture { state }
             .await

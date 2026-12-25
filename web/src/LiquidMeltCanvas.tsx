@@ -1,11 +1,12 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
-import { BackdropPreset, LiquidMeltParams } from './types';
+import { BackdropPreset, LiquidMeltParams, TextAlignment } from './types';
 import type { CanvasPngExporter } from './RippleEchoCanvas';
 
 const SIM_W = 512;
 const SIM_H = 256;
 const MASK_W = 1024;
 const MASK_H = 512;
+const FIXED_DT = 1 / 60;
 
 const QUAD_VS = `#version 300 es
 in vec2 aPos;
@@ -256,7 +257,12 @@ function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): 
   return prog;
 }
 
-function renderTextMask(canvas: HTMLCanvasElement, text: string, fontScale: number) {
+function renderTextMask(
+  canvas: HTMLCanvasElement,
+  text: string,
+  fontScale: number,
+  alignment: TextAlignment,
+) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.fillStyle = '#000000';
@@ -267,14 +273,24 @@ function renderTextMask(canvas: HTMLCanvasElement, text: string, fontScale: numb
   const lineH = px * 0.96;
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `900 ${px}px 'IBM Plex Sans', Impact, system-ui, sans-serif`;
+
+  // Propagate horizontal line alignment inside the centered text block (`E-70`).
+  const maxW = lines.reduce((m, line) => Math.max(m, ctx.measureText(line).width), 0);
+  const clampedMaxW = Math.min(maxW, canvas.width * 0.9);
+  const anchorX =
+    alignment === 'left'
+      ? canvas.width * 0.5 - clampedMaxW * 0.5
+      : alignment === 'right'
+        ? canvas.width * 0.5 + clampedMaxW * 0.5
+        : canvas.width * 0.5;
+  ctx.textAlign = alignment;
 
   const cy = canvas.height * 0.5;
   lines.forEach((line, i) => {
     const y = cy + (i - (lines.length - 1) / 2) * lineH;
-    ctx.fillText(line, canvas.width * 0.5, y);
+    ctx.fillText(line, anchorX, y);
   });
 }
 
@@ -310,6 +326,8 @@ export function LiquidMeltCanvas({
   params,
   backdrop,
   fontScale,
+  alignment = 'center',
+  playing,
   resetSignal,
   exportRef,
 }: {
@@ -317,6 +335,8 @@ export function LiquidMeltCanvas({
   params: LiquidMeltParams;
   backdrop: BackdropPreset;
   fontScale: number;
+  alignment?: TextAlignment;
+  playing: boolean;
   resetSignal: number;
   exportRef?: MutableRefObject<CanvasPngExporter | null>;
 }) {
@@ -325,21 +345,33 @@ export function LiquidMeltCanvas({
   const backdropRef = useRef(backdrop);
   const textRef = useRef(text);
   const fontScaleRef = useRef(fontScale);
-  const resetFnRef = useRef<(() => void) | null>(null);
-  const uploadMaskFnRef = useRef<(() => void) | null>(null);
+  const alignmentRef = useRef(alignment);
+  const playingRef = useRef(playing);
+  const resetAndPrewarmFnRef = useRef<(() => void) | null>(null);
+  const redrawCompositeFnRef = useRef<(() => void) | null>(null);
+  const syncLoopFnRef = useRef<(() => void) | null>(null);
 
   paramsRef.current = params;
   backdropRef.current = backdrop;
   textRef.current = text;
   fontScaleRef.current = fontScale;
+  alignmentRef.current = alignment;
+  playingRef.current = playing;
 
+  // Re-bake mask + deterministic pre-warm when specimen text, scale, alignment, or prewarmSteps change (`E-65`, `E-70`).
   useEffect(() => {
-    uploadMaskFnRef.current?.();
-  }, [text, fontScale]);
+    resetAndPrewarmFnRef.current?.();
+  }, [text, fontScale, alignment, params.prewarmSteps, resetSignal]);
 
+  // Re-composite immediately on look/camera/backdrop edits even while simulation is paused (`E-24`).
   useEffect(() => {
-    resetFnRef.current?.();
-  }, [resetSignal]);
+    redrawCompositeFnRef.current?.();
+  }, [params, backdrop]);
+
+  // Start or stop the rAF loop strictly according to `playing` and tab visibility (`E-24`).
+  useEffect(() => {
+    syncLoopFnRef.current?.();
+  }, [playing]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -398,32 +430,6 @@ export function LiquidMeltCanvas({
     const fboA = makeFbo(texA);
     const fboB = makeFbo(texB);
 
-    const uploadMask = () => {
-      renderTextMask(maskCanvas, textRef.current, fontScaleRef.current);
-      gl.bindTexture(gl.TEXTURE_2D, maskTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, maskCanvas);
-    };
-
-    let introStart = performance.now();
-    const clearPingPong = () => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
-      gl.viewport(0, 0, SIM_W, SIM_H);
-      gl.clearColor(0, 0, 0, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboB);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      introStart = performance.now();
-    };
-
-    uploadMaskFnRef.current = uploadMask;
-    resetFnRef.current = () => {
-      uploadMask();
-      clearPingPong();
-    };
-
-    uploadMask();
-    clearPingPong();
-
     const simPosLoc = gl.getAttribLocation(simProg, 'aPos');
     const simPrevLoc = gl.getUniformLocation(simProg, 'uPrev');
     const simMaskLoc = gl.getUniformLocation(simProg, 'uMask');
@@ -453,7 +459,63 @@ export function LiquidMeltCanvas({
     const compTransLoc = gl.getUniformLocation(compProg, 'uTransparent');
 
     let ping = true;
+    let simTime = 0;
     let rafId = 0;
+    let lastRafMs = 0;
+    let accumulator = 0;
+
+    const syncCanvasSize = (): [number, number] => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const cw = Math.max(1, Math.floor(rect.width * dpr));
+      const ch = Math.max(1, Math.floor(rect.height * dpr));
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      return [cw, ch];
+    };
+
+    const uploadMask = () => {
+      renderTextMask(maskCanvas, textRef.current, fontScaleRef.current, alignmentRef.current);
+      gl.bindTexture(gl.TEXTURE_2D, maskTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, maskCanvas);
+    };
+
+    const stepSimulationFrames = (frameCount: number) => {
+      if (frameCount <= 0) return;
+      const p = paramsRef.current;
+      const substeps = Math.max(1, Math.min(6, Math.round(p.flowSubsteps)));
+
+      gl.useProgram(simProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(simPosLoc);
+      gl.vertexAttribPointer(simPosLoc, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform2f(simTexelLoc, 1 / SIM_W, 1 / SIM_H);
+      gl.uniform1f(simDissolveLoc, p.dissolve);
+      gl.uniform1f(simDropReachLoc, p.dropReach);
+      gl.uniform1f(simTensionLoc, p.surfaceTension);
+      gl.uniform1f(simNeckBreakLoc, p.neckBreak);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, maskTex);
+      gl.uniform1i(simMaskLoc, 1);
+      gl.viewport(0, 0, SIM_W, SIM_H);
+
+      for (let f = 0; f < frameCount; f++) {
+        simTime += FIXED_DT;
+        gl.uniform1f(simTimeLoc, simTime);
+        for (let i = 0; i < substeps; i++) {
+          const readTex = ping ? texA : texB;
+          const writeFbo = ping ? fboB : fboA;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, writeFbo);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, readTex);
+          gl.uniform1i(simPrevLoc, 0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          ping = !ping;
+        }
+      }
+    };
 
     const drawComposite = (cw: number, ch: number, elapsed: number, intro: number, transparent: boolean) => {
       const p = paramsRef.current;
@@ -497,18 +559,90 @@ export function LiquidMeltCanvas({
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
+    const redrawCurrentComposite = () => {
+      const [cw, ch] = syncCanvasSize();
+      const intro = simTime > 0 ? Math.min(1, simTime / 1.15) : 1.0;
+      drawComposite(cw, ch, simTime, intro, false);
+    };
+
+    // Deterministic clear + pre-warm (`E-65`) so frame 0 renders settled hanging drips immediately.
+    const resetAndPrewarm = () => {
+      uploadMask();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+      gl.viewport(0, 0, SIM_W, SIM_H);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboB);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      ping = true;
+      simTime = 0;
+      accumulator = 0;
+
+      const prewarm = Math.max(0, Math.min(240, Math.round(paramsRef.current.prewarmSteps ?? 90)));
+      if (prewarm > 0) {
+        stepSimulationFrames(prewarm);
+      }
+      redrawCurrentComposite();
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lastRafMs = 0;
+      accumulator = 0;
+    };
+
+    const tick = (now: number) => {
+      if (!playingRef.current || document.hidden) {
+        stopLoop();
+        return;
+      }
+      if (lastRafMs === 0) lastRafMs = now;
+      const dt = Math.min(0.1, Math.max(0, (now - lastRafMs) / 1000));
+      lastRafMs = now;
+      accumulator += dt;
+
+      let steps = 0;
+      while (accumulator >= FIXED_DT && steps < 4) {
+        accumulator -= FIXED_DT;
+        steps += 1;
+      }
+      if (steps > 0) {
+        stepSimulationFrames(steps);
+      }
+      redrawCurrentComposite();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const syncLoop = () => {
+      if (playingRef.current && !document.hidden) {
+        if (rafId === 0) {
+          lastRafMs = 0;
+          accumulator = 0;
+          rafId = requestAnimationFrame(tick);
+        }
+      } else {
+        stopLoop();
+      }
+    };
+
+    resetAndPrewarmFnRef.current = resetAndPrewarm;
+    redrawCompositeFnRef.current = redrawCurrentComposite;
+    syncLoopFnRef.current = syncLoop;
+
     if (exportRef) {
       exportRef.current = async (width: number, height: number, transparent: boolean) => {
         const w = Math.max(1, Math.floor(width));
         const h = Math.max(1, Math.floor(height));
         const prevW = canvas.width;
         const prevH = canvas.height;
-        const elapsed = (performance.now() - introStart) / 1000;
-        const intro = Math.min(1, elapsed / 1.15);
+        const intro = simTime > 0 ? Math.min(1, simTime / 1.15) : 1.0;
 
         canvas.width = w;
         canvas.height = h;
-        drawComposite(w, h, elapsed, intro, transparent);
+        drawComposite(w, h, simTime, intro, transparent);
         gl.finish();
 
         const blob = await new Promise<Blob>((resolve, reject) => {
@@ -520,64 +654,31 @@ export function LiquidMeltCanvas({
 
         canvas.width = prevW;
         canvas.height = prevH;
-        drawComposite(prevW, prevH, elapsed, intro, false);
+        drawComposite(prevW, prevH, simTime, intro, false);
         return blob;
       };
     }
 
-    const tick = (now: number) => {
-      const elapsed = (now - introStart) / 1000;
-      const intro = Math.min(1, elapsed / 1.15);
-      const p = paramsRef.current;
-
-      // Resize display canvas to CSS layout * DPR
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const rect = canvas.getBoundingClientRect();
-      const cw = Math.max(1, Math.floor(rect.width * dpr));
-      const ch = Math.max(1, Math.floor(rect.height * dpr));
-      if (canvas.width !== cw || canvas.height !== ch) {
-        canvas.width = cw;
-        canvas.height = ch;
-      }
-
-      // Simulation substeps per frame
-      gl.useProgram(simProg);
-      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-      gl.enableVertexAttribArray(simPosLoc);
-      gl.vertexAttribPointer(simPosLoc, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform2f(simTexelLoc, 1 / SIM_W, 1 / SIM_H);
-      gl.uniform1f(simTimeLoc, elapsed);
-      gl.uniform1f(simDissolveLoc, p.dissolve);
-      gl.uniform1f(simDropReachLoc, p.dropReach);
-      gl.uniform1f(simTensionLoc, p.surfaceTension);
-      gl.uniform1f(simNeckBreakLoc, p.neckBreak);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, maskTex);
-      gl.uniform1i(simMaskLoc, 1);
-
-      const substeps = Math.max(1, Math.min(6, Math.round(p.flowSubsteps)));
-      gl.viewport(0, 0, SIM_W, SIM_H);
-      for (let i = 0; i < substeps; i++) {
-        const readTex = ping ? texA : texB;
-        const writeFbo = ping ? fboB : fboA;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, writeFbo);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, readTex);
-        gl.uniform1i(simPrevLoc, 0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        ping = !ping;
-      }
-
-      drawComposite(cw, ch, elapsed, intro, false);
-      rafId = requestAnimationFrame(tick);
+    const onVisibilityChange = () => {
+      syncLoop();
     };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    rafId = requestAnimationFrame(tick);
+    const resizeObserver = new ResizeObserver(() => {
+      redrawCurrentComposite();
+    });
+    resizeObserver.observe(canvas);
+
+    resetAndPrewarm();
+    syncLoop();
 
     return () => {
-      cancelAnimationFrame(rafId);
-      resetFnRef.current = null;
-      uploadMaskFnRef.current = null;
+      stopLoop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      resizeObserver.disconnect();
+      resetAndPrewarmFnRef.current = null;
+      redrawCompositeFnRef.current = null;
+      syncLoopFnRef.current = null;
       if (exportRef) exportRef.current = null;
       gl.deleteTexture(maskTex);
       gl.deleteTexture(texA);

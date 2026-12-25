@@ -64,6 +64,7 @@ export interface RippleEchoParams {
 
 export interface LiquidMeltParams {
   flowSubsteps: number;
+  prewarmSteps: number;
   dropReach: number;
   surfaceTension: number;
   neckBreak: number;
@@ -278,6 +279,7 @@ export const DEFAULT_SCENE: SceneIr = {
   },
   liquidMelt: {
     flowSubsteps: 4,
+    prewarmSteps: 90,
     dropReach: 5.2,
     surfaceTension: 0.16,
     neckBreak: 0.035,

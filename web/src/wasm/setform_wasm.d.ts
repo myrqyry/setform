@@ -90,7 +90,7 @@ export function set_region_material(region: number, enabled: boolean, r: number,
 /**
  * Rebuild and upload the extruded 3D text mesh into the active viewport.
  */
-export function set_viewport_mesh(text: string, font_size: number, line_height: number, tracking: number, depth: number, bevel_size: number, bevel_segments: number, bevel_profile: string): number;
+export function set_viewport_mesh(text: string, font_size: number, line_height: number, tracking: number, alignment: string, depth: number, bevel_size: number, bevel_segments: number, bevel_profile: string): number;
 
 /**
  * Update shader, material, lighting, and backdrop parameters on the active viewport.
@@ -123,12 +123,12 @@ export interface InitOutput {
     readonly set_orbit_camera: (a: number, b: number, c: number) => void;
     readonly set_pbr_optics: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly set_region_material: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+    readonly set_viewport_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => void;
     readonly set_viewport_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => void;
     readonly shape_text_metrics: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_10770: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_10772: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2420: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_10772: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_10774: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2422: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

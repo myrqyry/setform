@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Dices,
@@ -140,6 +140,18 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+interface HistoryTxApi {
+  beginDrag: () => void;
+  endDrag: () => void;
+  coalesceBurst: (key: string) => void;
+}
+
+const HistoryTxContext = createContext<HistoryTxApi>({
+  beginDrag: () => {},
+  endDrag: () => {},
+  coalesceBurst: () => {},
+});
+
 function SliderRow({
   label,
   value,
@@ -157,6 +169,24 @@ function SliderRow({
   suffix?: string;
   onChange: (val: number) => void;
 }) {
+  const tx = useContext(HistoryTxContext);
+  const draggingRef = useRef(false);
+
+  const finishDrag = useCallback(() => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    tx.endDrag();
+  }, [tx]);
+
+  useEffect(() => {
+    return () => {
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        tx.endDrag();
+      }
+    };
+  }, [tx]);
+
   return (
     <label className="block space-y-1.5">
       <div className="flex items-center justify-between text-[11px]">
@@ -173,6 +203,29 @@ function SliderRow({
         max={max}
         step={step}
         value={value}
+        onPointerDown={() => {
+          if (!draggingRef.current) {
+            draggingRef.current = true;
+            tx.beginDrag();
+            window.addEventListener('pointerup', finishDrag, { once: true });
+            window.addEventListener('pointercancel', finishDrag, { once: true });
+          }
+        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onBlur={finishDrag}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'ArrowLeft' ||
+            e.key === 'ArrowRight' ||
+            e.key === 'ArrowUp' ||
+            e.key === 'ArrowDown' ||
+            e.key === 'PageUp' ||
+            e.key === 'PageDown'
+          ) {
+            tx.coalesceBurst(`slider:${label}`);
+          }
+        }}
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
     </label>
@@ -342,6 +395,7 @@ export default function App() {
       scene.type.fontSize,
       scene.type.lineHeight,
       scene.type.tracking,
+      scene.type.alignment,
       scene.standard3d.extrusionDepth,
       scene.standard3d.bevelSize,
       scene.standard3d.bevelSegments,
@@ -360,6 +414,7 @@ export default function App() {
     scene.type.fontSize,
     scene.type.lineHeight,
     scene.type.tracking,
+    scene.type.alignment,
     scene.standard3d.extrusionDepth,
     scene.standard3d.bevelSize,
     scene.standard3d.bevelSegments,
@@ -375,11 +430,71 @@ export default function App() {
     drawViewportFrame(frameRef.current / scene.stage.fps);
   }, [gpuBackend, isWgpuEffect, scene, orbit, frame]);
 
-  const commitScene = useCallback((updater: (prev: SceneIr) => SceneIr) => {
+  // Transactional undo coalescing for slider drags & textarea bursts (`E-12`)
+  const txRef = useRef<{ active: boolean; dirty: boolean }>({ active: false, dirty: false });
+  const coalesceRef = useRef<{ activeKey: string | null; pendingKey: string | null; until: number }>({
+    activeKey: null,
+    pendingKey: null,
+    until: 0,
+  });
+
+  const historyTx = useMemo<HistoryTxApi>(
+    () => ({
+      beginDrag: () => {
+        txRef.current = { active: true, dirty: false };
+        coalesceRef.current = { activeKey: null, pendingKey: null, until: 0 };
+      },
+      endDrag: () => {
+        txRef.current = { active: false, dirty: false };
+      },
+      coalesceBurst: (key: string) => {
+        coalesceRef.current.pendingKey = key;
+      },
+    }),
+    [],
+  );
+
+  const commitScene = useCallback((updater: (prev: SceneIr) => SceneIr, burstKey?: string) => {
+    const now = performance.now();
+    const key = burstKey ?? coalesceRef.current.pendingKey;
+    coalesceRef.current.pendingKey = null;
+
+    let shouldPush = true;
+    if (txRef.current.active) {
+      coalesceRef.current.activeKey = null;
+      coalesceRef.current.until = 0;
+      if (!txRef.current.dirty) {
+        txRef.current.dirty = true;
+        shouldPush = true;
+      } else {
+        shouldPush = false;
+      }
+    } else if (key !== null) {
+      if (coalesceRef.current.activeKey === key && now < coalesceRef.current.until) {
+        coalesceRef.current.until = now + 700;
+        shouldPush = false;
+      } else {
+        coalesceRef.current.activeKey = key;
+        coalesceRef.current.until = now + 700;
+        shouldPush = true;
+      }
+    } else {
+      coalesceRef.current.activeKey = null;
+      coalesceRef.current.until = 0;
+      shouldPush = true;
+    }
+
     setHistory((h) => {
       const next = updater(h.present);
+      if (shouldPush || h.past.length === 0) {
+        return {
+          past: [...h.past.slice(-63), h.present],
+          present: next,
+          future: [],
+        };
+      }
       return {
-        past: [...h.past.slice(-63), h.present],
+        ...h,
         present: next,
         future: [],
       };
@@ -416,6 +531,8 @@ export default function App() {
   );
 
   const undo = useCallback(() => {
+    txRef.current = { active: false, dirty: false };
+    coalesceRef.current = { activeKey: null, pendingKey: null, until: 0 };
     setHistory((h) => {
       if (h.past.length === 0) return h;
       const previous = h.past[h.past.length - 1];
@@ -428,6 +545,8 @@ export default function App() {
   }, []);
 
   const redo = useCallback(() => {
+    txRef.current = { active: false, dirty: false };
+    coalesceRef.current = { activeKey: null, pendingKey: null, until: 0 };
     setHistory((h) => {
       if (h.future.length === 0) return h;
       const next = h.future[0];
@@ -633,6 +752,7 @@ export default function App() {
   const ry = scene.stage.tiltY + (playing ? Math.cos(animPhase) * 8 : 0);
 
   return (
+    <HistoryTxContext.Provider value={historyTx}>
     <div
       className="h-screen w-screen flex flex-col bg-void text-ink overflow-hidden select-none"
       onDragOver={(e) => {
@@ -976,6 +1096,7 @@ export default function App() {
                 backdrop={scene.stage.backdrop}
                 timeS={frame / scene.stage.fps}
                 fontScale={scene.type.fontSize}
+                alignment={scene.type.alignment}
                 exportRef={rippleExportRef}
               />
             )}
@@ -986,6 +1107,8 @@ export default function App() {
                 params={scene.liquidMelt}
                 backdrop={scene.stage.backdrop}
                 fontScale={scene.type.fontSize}
+                alignment={scene.type.alignment}
+                playing={playing}
                 resetSignal={meltReset}
                 exportRef={meltExportRef}
               />
@@ -1158,7 +1281,15 @@ export default function App() {
                   <textarea
                     rows={3}
                     value={scene.type.text}
-                    onChange={(e) => commitScene((prev) => ({ ...prev, type: { ...prev.type, text: e.target.value } }))}
+                    onChange={(e) =>
+                      commitScene(
+                        (prev) => ({
+                          ...prev,
+                          type: { ...prev.type, text: e.target.value },
+                        }),
+                        'type.text',
+                      )
+                    }
                     className="w-full bg-void border border-hairline focus:border-accent outline-none rounded-[2px] p-2 text-[13px] font-sans text-ink resize-none"
                   />
                 </label>
@@ -1279,6 +1410,17 @@ export default function App() {
                         step={1}
                         onChange={(flowSubsteps) =>
                           commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, flowSubsteps } }))
+                        }
+                      />
+                      <SliderRow
+                        label="Pre-warm"
+                        value={scene.liquidMelt.prewarmSteps}
+                        min={0}
+                        max={240}
+                        step={5}
+                        suffix="f"
+                        onChange={(prewarmSteps) =>
+                          commitScene((prev) => ({ ...prev, liquidMelt: { ...prev.liquidMelt, prewarmSteps } }))
                         }
                       />
                       <SliderRow
@@ -2469,5 +2611,6 @@ export default function App() {
         </div>
       </footer>
     </div>
+    </HistoryTxContext.Provider>
   );
 }

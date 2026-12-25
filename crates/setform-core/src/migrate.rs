@@ -159,6 +159,7 @@ fn sanitize_scene(scene: &mut SceneIr) {
     scene.ripple_echo.convergence = scene.ripple_echo.convergence.clamp(0.6, 3.0);
 
     scene.liquid_melt.flow_substeps = scene.liquid_melt.flow_substeps.clamp(1, 6);
+    scene.liquid_melt.prewarm_steps = scene.liquid_melt.prewarm_steps.clamp(0, 300);
     scene.liquid_melt.drop_reach = scene.liquid_melt.drop_reach.clamp(1.0, 10.0);
     scene.liquid_melt.surface_tension = scene.liquid_melt.surface_tension.clamp(0.0, 0.4);
     scene.liquid_melt.neck_break = scene.liquid_melt.neck_break.clamp(0.0, 0.08);
@@ -336,6 +337,9 @@ fn apply_ripple_echo_map(scene: &mut SceneIr, obj: &Map<String, Value>) {
 fn apply_liquid_melt_map(scene: &mut SceneIr, obj: &Map<String, Value>) {
     if let Some(v) = read_u32(obj, "flowSubsteps") {
         scene.liquid_melt.flow_substeps = v;
+    }
+    if let Some(v) = read_u32(obj, "prewarmSteps") {
+        scene.liquid_melt.prewarm_steps = v;
     }
     if let Some(v) = read_f32(obj, "dropReach") {
         scene.liquid_melt.drop_reach = v;

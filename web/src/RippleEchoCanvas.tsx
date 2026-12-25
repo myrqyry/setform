@@ -1,5 +1,5 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
-import { BackdropPreset, RIPPLE_PALETTES, RippleEchoParams } from './types';
+import { BackdropPreset, RIPPLE_PALETTES, RippleEchoParams, TextAlignment } from './types';
 
 export type CanvasPngExporter = (
   width: number,
@@ -37,6 +37,7 @@ function renderRippleEchoFrame(
   backdrop: BackdropPreset,
   timeS: number,
   fontScale: number,
+  alignment: TextAlignment,
   transparentExport: boolean,
 ) {
   // Background
@@ -84,16 +85,20 @@ function renderRippleEchoFrame(
   const anchorY = H * params.anchorY;
   const vanishY = H * params.vanishY;
 
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${fontSize}px 'IBM Plex Sans', Impact, system-ui, sans-serif`;
+
+  // Propagate horizontal line alignment within the centered block (`E-70`).
+  const maxLineWidth = lines.reduce((m, line) => Math.max(m, ctx.measureText(line).width), 0);
+  const anchorX = alignment === 'left' ? -maxLineWidth * 0.5 : alignment === 'right' ? maxLineWidth * 0.5 : 0;
+  ctx.textAlign = alignment;
+
   const drawLines = () => {
     lines.forEach((line, idx) => {
       const ly = (idx - (lines.length - 1) / 2) * lineHeight;
-      ctx.fillText(line, 0, ly);
+      ctx.fillText(line, anchorX, ly);
     });
   };
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `900 ${fontSize}px 'IBM Plex Sans', Impact, system-ui, sans-serif`;
 
   const bands: Array<{ ease: number; color: string }> = [];
   for (let k = 0; k < layers; k++) {
@@ -139,6 +144,7 @@ export function RippleEchoCanvas({
   backdrop,
   timeS,
   fontScale,
+  alignment = 'center',
   exportRef,
 }: {
   text: string;
@@ -146,11 +152,12 @@ export function RippleEchoCanvas({
   backdrop: BackdropPreset;
   timeS: number;
   fontScale: number;
+  alignment?: TextAlignment;
   exportRef?: MutableRefObject<CanvasPngExporter | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const latestRef = useRef({ text, params, backdrop, timeS, fontScale });
-  latestRef.current = { text, params, backdrop, timeS, fontScale };
+  const latestRef = useRef({ text, params, backdrop, timeS, fontScale, alignment });
+  latestRef.current = { text, params, backdrop, timeS, fontScale, alignment };
 
   useEffect(() => {
     if (!exportRef) return;
@@ -163,7 +170,18 @@ export function RippleEchoCanvas({
       const ctx = offscreen.getContext('2d');
       if (!ctx) throw new Error('Failed to create 2D export context');
       const s = latestRef.current;
-      renderRippleEchoFrame(ctx, w, h, s.text, s.params, s.backdrop, s.timeS, s.fontScale, transparent);
+      renderRippleEchoFrame(
+        ctx,
+        w,
+        h,
+        s.text,
+        s.params,
+        s.backdrop,
+        s.timeS,
+        s.fontScale,
+        s.alignment,
+        transparent,
+      );
       return await new Promise<Blob>((resolve, reject) => {
         offscreen.toBlob((blob) => {
           if (blob) resolve(blob);
@@ -192,8 +210,8 @@ export function RippleEchoCanvas({
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    renderRippleEchoFrame(ctx, W, H, text, params, backdrop, timeS, fontScale, false);
-  }, [text, params, backdrop, timeS, fontScale]);
+    renderRippleEchoFrame(ctx, W, H, text, params, backdrop, timeS, fontScale, alignment, false);
+  }, [text, params, backdrop, timeS, fontScale, alignment]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />;
 }

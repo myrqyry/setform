@@ -257,6 +257,7 @@ impl Default for RippleEchoParams {
 #[serde(rename_all = "camelCase", default)]
 pub struct LiquidMeltParams {
     pub flow_substeps: u32,
+    pub prewarm_steps: u32,
     pub drop_reach: f32,
     pub surface_tension: f32,
     pub neck_break: f32,
@@ -277,6 +278,7 @@ impl Default for LiquidMeltParams {
     fn default() -> Self {
         Self {
             flow_substeps: 4,
+            prewarm_steps: 90,
             drop_reach: 5.2,
             surface_tension: 0.16,
             neck_break: 0.035,

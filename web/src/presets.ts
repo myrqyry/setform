@@ -501,6 +501,7 @@ export const SHOWCASE_PRESETS: PresetManifest[] = [
     patch: {
       liquidMelt: {
         flowSubsteps: 4,
+        prewarmSteps: 110,
         dropReach: 6.4,
         surfaceTension: 0.14,
         neckBreak: 0.032,
@@ -533,6 +534,7 @@ export const SHOWCASE_PRESETS: PresetManifest[] = [
     patch: {
       liquidMelt: {
         flowSubsteps: 3,
+        prewarmSteps: 85,
         dropReach: 3.8,
         surfaceTension: 0.28,
         neckBreak: 0.018,

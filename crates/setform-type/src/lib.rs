@@ -1151,7 +1151,28 @@ fn push_chamfered_box(
     push_extruded_polygon(mesh, &outer, &[], 0.0, 0.0, bevel, glyph_norm, line_norm);
 }
 
-/// Build a centered, triangulated 3D extruded mesh from multi-line UTF-8 text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TextAlignment {
+    #[serde(rename = "left")]
+    Left,
+    #[default]
+    #[serde(rename = "center")]
+    Center,
+    #[serde(rename = "right")]
+    Right,
+}
+
+impl TextAlignment {
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => Self::Center,
+        }
+    }
+}
+
+/// Build a centered, triangulated 3D extruded mesh from multi-line UTF-8 text (`Center` aligned).
 /// Uses `ttf-parser` + `rustybuzz` + `earcutr` when `font_bytes` is supplied, and falls back
 /// to crisp procedural chamfered specimen geometry when no font is loaded yet.
 pub fn extrude_multiline(
@@ -1162,19 +1183,45 @@ pub fn extrude_multiline(
     tracking: f32,
     bevel: BevelConfig,
 ) -> ExtrudedMesh {
+    extrude_multiline_aligned(
+        text,
+        font_bytes,
+        font_size,
+        line_height,
+        tracking,
+        TextAlignment::Center,
+        bevel,
+    )
+}
+
+/// Build a triangulated 3D extruded mesh from multi-line UTF-8 text with explicit line alignment (`E-70`).
+pub fn extrude_multiline_aligned(
+    text: &str,
+    font_bytes: Option<&[u8]>,
+    font_size: f32,
+    line_height: f32,
+    tracking: f32,
+    alignment: TextAlignment,
+    bevel: BevelConfig,
+) -> ExtrudedMesh {
     let norm_size = 1.0f32;
     let valid_font = font_bytes.filter(|b| validate_font_bytes(b).is_ok());
     let layout = shape_multiline(text, valid_font, norm_size, line_height, tracking);
     let mut mesh = ExtrudedMesh::default();
     let has_font = valid_font.is_some();
 
+    let total_w = layout.total_width;
     let total_h = layout.total_height.max(1.0);
     let total_lines = layout.lines.len().max(1);
     let total_glyphs: usize = layout.lines.iter().map(|l| l.glyphs.len()).sum::<usize>().max(1);
     let mut glyph_ordinal = 0usize;
 
     for (line_idx, line) in layout.lines.iter().enumerate() {
-        let mut cursor_x = -line.width * 0.5;
+        let mut cursor_x = match alignment {
+            TextAlignment::Left => -total_w * 0.5,
+            TextAlignment::Center => -line.width * 0.5,
+            TextAlignment::Right => total_w * 0.5 - line.width,
+        };
         let baseline_y = (total_h * 0.5 - norm_size * 0.5) - line.y_baseline;
         let line_norm = if total_lines > 1 {
             line_idx as f32 / (total_lines - 1) as f32
@@ -1477,5 +1524,37 @@ mod tests {
         let mesh = extrude_multiline("HI", Some(b"wOF2\x00\x01\x00\x00\x00\x00\x00\x00"), 96.0, 1.0, 0.04, BevelConfig::default());
         assert!(!mesh.vertices.is_empty());
         assert!(!mesh.indices.is_empty());
+    }
+
+    #[test]
+    fn alignment_shifts_short_lines_left_center_right_within_block() {
+        let bevel = BevelConfig::default();
+        let line_x_bounds = |mesh: &ExtrudedMesh, line_norm_target: f32| -> (f32, f32) {
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            for v in &mesh.vertices {
+                if (v.meta[2] - line_norm_target).abs() < 0.05 {
+                    min_x = min_x.min(v.position[0]);
+                    max_x = max_x.max(v.position[0]);
+                }
+            }
+            (min_x, max_x)
+        };
+
+        let left = extrude_multiline_aligned("A\nMMMM", None, 96.0, 1.0, 0.04, TextAlignment::Left, bevel);
+        let center = extrude_multiline_aligned("A\nMMMM", None, 96.0, 1.0, 0.04, TextAlignment::Center, bevel);
+        let right = extrude_multiline_aligned("A\nMMMM", None, 96.0, 1.0, 0.04, TextAlignment::Right, bevel);
+
+        let (l_top_min, l_top_max) = line_x_bounds(&left, 0.0);
+        let (l_bot_min, _) = line_x_bounds(&left, 1.0);
+        assert!((l_top_min - l_bot_min).abs() < 0.05, "left-aligned lines should share left edge");
+
+        let (c_top_min, c_top_max) = line_x_bounds(&center, 0.0);
+        assert!((c_top_min + c_top_max).abs() < 0.05, "center-aligned line should be symmetric around x=0");
+
+        let (r_top_min, r_top_max) = line_x_bounds(&right, 0.0);
+        let (_, r_bot_max) = line_x_bounds(&right, 1.0);
+        assert!((r_top_max - r_bot_max).abs() < 0.05, "right-aligned lines should share right edge");
+        assert!(l_top_max < c_top_max && c_top_min < r_top_min);
     }
 }

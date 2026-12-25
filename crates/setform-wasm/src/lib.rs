@@ -6,7 +6,8 @@ use setform_render::{
     RenderBackendPreference, StudioEnvPreset, StudioRig, WgpuViewport,
 };
 use setform_type::{
-    extrude_multiline, shape_multiline, validate_font_bytes, BevelConfig, BevelProfile,
+    extrude_multiline_aligned, shape_multiline, validate_font_bytes, BevelConfig, BevelProfile,
+    TextAlignment,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -153,6 +154,7 @@ pub fn set_viewport_mesh(
     font_size: f32,
     line_height: f32,
     tracking: f32,
+    alignment: &str,
     depth: f32,
     bevel_size: f32,
     bevel_segments: u32,
@@ -160,12 +162,13 @@ pub fn set_viewport_mesh(
 ) -> Result<usize, JsValue> {
     let mesh = FONT_BYTES.with(|fb| {
         let guard = fb.borrow();
-        extrude_multiline(
+        extrude_multiline_aligned(
             text,
             guard.as_deref(),
             font_size,
             line_height,
             tracking,
+            TextAlignment::from_str_lossy(alignment),
             BevelConfig {
                 depth: depth.clamp(0.02, 1.8),
                 bevel_size: bevel_size.clamp(0.0, 0.25),

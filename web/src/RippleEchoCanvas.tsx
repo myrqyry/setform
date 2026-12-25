@@ -466,17 +466,25 @@ export function RippleEchoCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    const W = Math.max(1, rect.width);
-    const H = Math.max(1, rect.height);
-    if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
-      canvas.width = Math.floor(W * dpr);
-      canvas.height = Math.floor(H * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const redraw = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(1, rect.width);
+      const H = Math.max(1, rect.height);
+      if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    renderRippleEchoFrame(ctx, W, H, text, params, backdrop, timeS, fontScale, alignment, false);
+      const s = latestRef.current;
+      renderRippleEchoFrame(ctx, W, H, s.text, s.params, s.backdrop, s.timeS, s.fontScale, s.alignment, false);
+    };
+
+    redraw();
+    const observer = new ResizeObserver(redraw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [text, params, backdrop, timeS, fontScale, alignment]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />;

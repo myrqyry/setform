@@ -4,7 +4,7 @@ import type { PresetManifest } from '../presets';
 import { CanvasPngExporter, RippleEchoCanvas } from '../RippleEchoCanvas';
 import { LiquidMeltCanvas } from '../LiquidMeltCanvas';
 import {
-  ASPECT_RATIO_STYLE,
+  ASPECT_RATIO_VALUES,
   BACKDROP_STYLES,
   CAMERA_PRESETS,
   CameraPresetKey,
@@ -75,16 +75,22 @@ export function ProofStage({
   const animPhase = (frame / totalFrames) * Math.PI * 2;
   const rx = scene.stage.tiltX + (playing ? Math.sin(animPhase) * 4 : 0);
   const ry = scene.stage.tiltY + (playing ? Math.cos(animPhase) * 8 : 0);
+  const [arW, arH] = ASPECT_RATIO_VALUES[scene.stage.aspectRatio];
 
   return (
-    <main className="flex-1 min-w-0 relative bg-void flex flex-col items-center justify-center p-6 overflow-hidden">
+    <main
+      className="flex-1 min-w-0 relative bg-void flex items-center justify-center p-0 overflow-hidden"
+      style={{ containerType: 'size' }}
+    >
       <div
-        className={`relative w-full ${ASPECT_RATIO_STYLE[scene.stage.aspectRatio]} ${
+        className={`relative ${
           BACKDROP_STYLES[scene.stage.backdrop].className
         } border border-hairline flex items-center justify-center overflow-hidden ${
           scene.effect === 'cyber-fluid-3d' ? 'cyber-fluid-stage' : ''
         }`}
         style={{
+          width: `min(100cqw, calc(100cqh * ${arW} / ${arH}))`,
+          height: `min(100cqh, calc(100cqw * ${arH} / ${arW}))`,
           backgroundImage:
             scene.stage.backdrop === 'studio-grid'
               ? 'linear-gradient(to right, rgba(237,235,228,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(237,235,228,0.06) 1px, transparent 1px)'

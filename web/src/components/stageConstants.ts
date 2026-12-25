@@ -25,12 +25,20 @@ export const ENV_PRESET_OPTIONS: readonly { id: EnvPreset; label: string }[] = [
 
 export const ASPECT_RATIOS: readonly AspectRatio[] = ['16:9', '4:5', '1:1', '9:16', '21:9'];
 
+export const ASPECT_RATIO_VALUES: Record<AspectRatio, readonly [number, number]> = {
+  '16:9': [16, 9],
+  '4:5': [4, 5],
+  '1:1': [1, 1],
+  '9:16': [9, 16],
+  '21:9': [21, 9],
+};
+
 export const ASPECT_RATIO_STYLE: Record<AspectRatio, string> = {
-  '16:9': 'aspect-[16/9] max-w-[780px]',
-  '4:5': 'aspect-[4/5] max-h-[500px]',
-  '1:1': 'aspect-square max-h-[480px]',
-  '9:16': 'aspect-[9/16] max-h-[520px]',
-  '21:9': 'aspect-[21/9] max-w-[840px]',
+  '16:9': 'aspect-[16/9]',
+  '4:5': 'aspect-[4/5]',
+  '1:1': 'aspect-square',
+  '9:16': 'aspect-[9/16]',
+  '21:9': 'aspect-[21/9]',
 };
 
 export const CAMERA_PRESETS: readonly (readonly [CameraPresetKey, string])[] = [
